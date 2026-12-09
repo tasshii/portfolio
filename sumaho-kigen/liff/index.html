@@ -233,8 +233,14 @@
   </footer>
 
   <dialog id="ics-dialog" class="ics-dialog" aria-labelledby="ics-dialog-title">
-    <h2 id="ics-dialog-title">カレンダー用のデータ</h2>
-    <p class="hint">この画面ではファイルを保存できませんでした。下の内容をコピーして、拡張子 .ics のファイルとして保存すると、カレンダーに取り込めます。</p>
+    <h2 id="ics-dialog-title">カレンダーに追加</h2>
+    <div id="ics-gcal-block">
+      <h3>Google カレンダーに1件ずつ追加</h3>
+      <p class="hint">リンクを開くと、Google カレンダーの予定作成画面が外部ブラウザで開きます。</p>
+      <ul id="ics-gcal" class="gcal-list"></ul>
+    </div>
+    <h3>ほかのカレンダー（.ics）</h3>
+    <p class="hint">この画面ではファイルを保存できないことがあります。下の内容をコピーして、拡張子 .ics のファイルとして保存すると、カレンダーに取り込めます。</p>
     <label for="ics-text" class="sr-only">.ics の内容</label>
     <textarea id="ics-text" readonly rows="8"></textarea>
     <p id="ics-copy-status" class="hint" role="status" aria-live="polite"></p>

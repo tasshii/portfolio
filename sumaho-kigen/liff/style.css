@@ -296,6 +296,16 @@ input[type="radio"], input[type="checkbox"] { width: 22px; height: 22px; accent-
   border: 1.5px solid #8a929b; border-radius: 10px; padding: 8px;
 }
 
+.ics-dialog { max-height: calc(100% - 24px); overflow-y: auto; }
+.ics-dialog h3 { margin-top: 12px; }
+.gcal-list { list-style: none; padding: 0; margin: 0 0 8px; }
+.gcal-link {
+  display: flex; flex-direction: column; min-height: var(--tap); justify-content: center;
+  border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin-bottom: 6px; text-decoration: none;
+}
+.gcal-date { font-weight: 700; font-size: 0.9rem; }
+.boot-error { color: var(--danger); font-weight: 700; }
+
 /* フッター */
 .app-footer { max-width: 640px; margin: 0 auto; padding: 8px 16px 24px; color: var(--muted); font-size: 0.875rem; }
 

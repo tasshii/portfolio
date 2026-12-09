@@ -161,7 +161,7 @@
   var ERROR_TEXT = {
     BAD_REQUEST: '入力内容を確認してください。',
     UNKNOWN_ACTION: 'この操作には対応していません。画面を開き直してください。',
-    INVALID_TOKEN: 'ログインの有効期限が切れました。もう一度ログインします。',
+    INVALID_TOKEN: 'ログインの有効期限が切れました。画面を読み込み直します。',
     NO_PROGRAM: 'プログラムが見つかりませんでした。画面を開き直してください。',
     NO_VERSION: 'この購入日に当てはまるプログラムの条件が見つかりませんでした。日付を手入力してください。',
     LIMIT_EXCEEDED: '登録できるのは100件までです。',
@@ -196,8 +196,7 @@
       if (!res || res.ok !== true) {
         var err = (res && res.error) || 'SERVER_ERROR';
         if (err === 'INVALID_TOKEN' && mode === 'liff') {
-          toast(ERROR_TEXT.INVALID_TOKEN, true);
-          setTimeout(function () { liff.login({ redirectUri: location.href }); }, 800);
+          relogin();
           return { error: err };
         }
         if (!(err === 'NO_VERSION' && action === 'addContract')) toast(ERROR_TEXT[err] || 'エラーが発生しました。もう一度お試しください。', true);
@@ -301,19 +300,47 @@
     });
   }
 
+  // デモモードは LIFF_ID が空のときだけ。設定済みで初期化に失敗したらエラー表示にする（reject）。
   function detectMode() {
-    if (!cfg.LIFF_ID || !cfg.GAS_URL) return Promise.resolve('demo');
+    if (!cfg.LIFF_ID) return Promise.resolve('demo');
+    if (!cfg.GAS_URL) return Promise.reject(new Error('GAS_URL が空です'));
     return loadScript(LIFF_SDK_URL)
       .then(function () { return liff.init({ liffId: cfg.LIFF_ID }); })
       .then(function () {
-        if (!liff.isInClient()) return 'demo';
-        if (!liff.isLoggedIn()) { liff.login(); return new Promise(function () {}); }
+        // 外部ブラウザで開いたときだけログインが必要（LINE 内は常にログイン済み）
+        if (!liff.isInClient() && !liff.isLoggedIn()) {
+          liff.login({ redirectUri: location.href });
+          return new Promise(function () {});
+        }
         return 'liff';
-      })
-      .catch(function (e) {
-        console.warn('LIFF の初期化に失敗したため、デモモードで動かします。', e);
-        return 'demo';
       });
+  }
+
+  // IDトークンが無効なとき：LINE 内は読み込み直し、外部ブラウザは liff.login()。
+  // 読み込み直しが続く場合（30秒以内に2回目）は、無限ループを避けて案内だけ出す。
+  var RELOAD_KEY = 'sumahoKigen.reloadAt';
+  function relogin() {
+    if (window.liff && liff.isInClient()) {
+      var last = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
+      if (Date.now() - last < 30000) {
+        toast('ログイン情報を確認できませんでした。LINE を再起動してから開き直してください。', true);
+        return;
+      }
+      sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+      toast(ERROR_TEXT.INVALID_TOKEN, true);
+      setTimeout(function () { location.reload(); }, 800);
+    } else if (window.liff) {
+      toast(ERROR_TEXT.INVALID_TOKEN, true);
+      setTimeout(function () { liff.login({ redirectUri: location.href }); }, 800);
+    }
+  }
+
+  function showFatal() {
+    var m = $('boot-message');
+    m.textContent = '読み込みに失敗しました。LINE を再起動してください。';
+    m.className = 'boot boot-error';
+    m.setAttribute('role', 'alert');
+    m.hidden = false;
   }
 
   function loadPlans() {
@@ -346,6 +373,9 @@
       setupConsent();
       if (hasConsent()) startApp();
       else showConsent();
+    }, function (e) {
+      console.warn('LIFF の初期化に失敗しました。', e);
+      showFatal();
     });
   }
 
@@ -544,22 +574,18 @@
 
   function downloadIcs(items, filename) {
     if (!items.length) return;
-    var text = Ics.build(items.map(function (r) {
+    var events = items.map(function (r) {
       var pv = versionOfContract(contractOf(r));
       var desc = [];
       if (pv.program) desc.push(pv.program.carrier_name + '・' + pv.program.name);
       if (pv.version && pv.version.source_url) desc.push('公式：' + pv.version.source_url);
       desc.push('期限は目安です。必ず公式サイトで確認してください。');
       return { uid: r.reminder_id + '@sumaho-kigen', date: r.due_date, summary: r.label, description: desc.join('\n') };
-    }));
-    if (mode === 'liff' && window.liff && liff.isInClient()) {
-      // LINE 内のブラウザは blob のダウンロードに対応していない端末があるため、外部ブラウザに渡す
-      try {
-        var p = liff.openWindow({ url: 'data:text/calendar;charset=utf-8,' + encodeURIComponent(text), external: true });
-        if (p && typeof p.catch === 'function') p.catch(function () { showIcsText(text); });
-      } catch (e) {
-        showIcsText(text);
-      }
+    });
+    var text = Ics.build(events);
+    if (isInLineClient()) {
+      // LINE 内のブラウザではファイルを保存できないことが多いので、最初からコピー用の表示にする
+      showIcsText(text, events);
       return;
     }
     try {
@@ -571,15 +597,44 @@
       a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
     } catch (e) {
-      showIcsText(text);
+      showIcsText(text, events);
     }
   }
 
+  function isInLineClient() {
+    return mode === 'liff' && !!window.liff && liff.isInClient();
+  }
+
+  // Google カレンダーの「予定を作成」画面の URL（終日。終了日は翌日）
+  function googleCalendarUrl(ev) {
+    var d1 = ev.date.replace(/-/g, '');
+    var d2 = Calc.addDays(ev.date, 1).replace(/-/g, '');
+    return 'https://calendar.google.com/calendar/render?action=TEMPLATE' +
+      '&text=' + encodeURIComponent(ev.summary) +
+      '&dates=' + d1 + '/' + d2 +
+      '&details=' + encodeURIComponent(ev.description || '');
+  }
+  function openExternal(url) {
+    if (window.liff && mode === 'liff') liff.openWindow({ url: url, external: true });
+    else window.open(url, '_blank', 'noopener');
+  }
+
   // ダウンロードできない環境向け：内容を表示してコピーしてもらう
-  function showIcsText(text) {
+  function showIcsText(text, events) {
     var dlg = $('ics-dialog');
     $('ics-text').value = text;
     $('ics-copy-status').textContent = '';
+    var ul = $('ics-gcal');
+    ul.replaceChildren();
+    (events || []).forEach(function (ev) {
+      var url = googleCalendarUrl(ev);
+      ul.appendChild(el('li', {},
+        el('a', {
+          href: url, target: '_blank', rel: 'noopener noreferrer', className: 'gcal-link',
+          onclick: function (e) { e.preventDefault(); openExternal(url); }
+        }, el('span', { className: 'gcal-date' }, jpDate(ev.date)), el('span', {}, ev.summary))));
+    });
+    $('ics-gcal-block').hidden = !(events && events.length);
     if (typeof dlg.showModal === 'function') dlg.showModal();
     else dlg.setAttribute('open', '');
     $('ics-text').focus();

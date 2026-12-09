@@ -114,6 +114,8 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
 | `getState` | – | `{notifyEnabled, contracts:[...], reminders:[...]}` |
 | `addContract` | `{carrier, programCode, purchaseDate}` | `{contract, reminders}`。版が見つからなければ `ok:false, error:"NO_VERSION"` |
 | `addReminder` | `{kind:"option"\|"discount"\|"custom", name/label, freeUntil/endYm/dueDate}` | `{reminder}` |
+
+`addContract` と `addReminder` は、保存の前にサーバー側でプロフィール API（`GET /v2/bot/profile/{userId}`）を呼び、404（友だちでない・ブロック中）なら `ok:false, error:"NOT_FRIEND"` を返して保存しない。これで「データがある人は必ず友だち」が成り立つ。getState / setNotify などでは呼ばない。
 | `deleteContract` | `{contractId}` | `{}`（紐づく reminders も消す） |
 | `deleteReminder` | `{reminderId}` | `{}` |
 | `setNotify` | `{enabled}` | `{}` |
@@ -124,9 +126,9 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
 ## LINE Webhook（gas/webhook.js）
 - doPost の body に `events` があれば Webhook として扱う。
 - GAS では `X-Line-Signature` ヘッダーを読めないため、署名検証はできない。代わりに次のように対策する：
-  - `unfollow`：プロフィール API（`GET /v2/bot/profile/{userId}`）が 404 を返すことを確認してから、そのユーザーのデータを削除する（偽の unfollow イベントで他人のデータを消されないため）
+  - `unfollow`：users に登録がある人について、プロフィール API（`GET /v2/bot/profile/{userId}`）が 404 を返したら、すぐにそのユーザーのデータをすべて削除する（偽の unfollow イベントで他人のデータを消されないため）。友だちでない人は登録できない（NOT_FRIEND）ので、404 はブロックの確かな証拠になる。例外は設けない
   - `follow`：users は作らない（同意前に userId を保存しないため。作成は最初の API 呼び出し時）。reply で「ようこそ」と LIFF リンクを返すだけ
-  - 偽 Webhook 対策：1リクエスト最大10イベント、webhookEventId で重複除去、Webhook 経由の UrlFetch は1分60回まで
+  - 偽 Webhook 対策：1リクエスト最大10イベント、webhookEventId で重複除去、Webhook 経由の UrlFetch は users に登録がある人のイベントで1分120回、ない人のイベントで1分30回まで（別々に数える）、replyToken は32桁の16進数のみ受け付ける
   - `message`（テキスト「一覧」）：reply で期限一覧を返す（Reply は通数に数えない）。それ以外のテキストには、使い方を reply で返す
 - replyToken は偽物だと LINE 側で失敗するので、それで実害はない
 

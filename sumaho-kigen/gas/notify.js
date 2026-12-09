@@ -33,7 +33,16 @@ function dailyNotify() {
 /** 手動での再実行用。同じ日に実行済みでも動かす（sent_log があるので同じ通知は二重に送らない） */
 function dailyNotifyForce() {
   var today = todayJst_();
-  PropertiesService.getScriptProperties().setProperty('LAST_RUN_DATE', today);
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    console.error('dailyNotifyForce skipped: lock busy');
+    return;
+  }
+  try {
+    PropertiesService.getScriptProperties().setProperty('LAST_RUN_DATE', today);
+  } finally {
+    lock.releaseLock();
+  }
   runDailyNotify_(today);
 }
 

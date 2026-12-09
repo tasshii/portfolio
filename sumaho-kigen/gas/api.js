@@ -40,6 +40,16 @@ function requireDate_(v) {
   return v;
 }
 
+/**
+ * 友だち（ブロックしていない）であることを確かめる。404 なら NOT_FRIEND。
+ * 「データがある人は必ず友だち」を保つため、保存する action（addContract / addReminder）の前に呼ぶ。
+ */
+function requireFriend_(userId) {
+  var status = getProfileStatus(userId);
+  if (status === 404) throw apiError_('NOT_FRIEND');
+  if (status !== 200) throw new Error('profile check failed: HTTP ' + status);
+}
+
 function sortByDue_(list) {
   return list.sort(function (a, b) { return a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0; });
 }
@@ -63,6 +73,7 @@ var API_HANDLERS = {
     var version = findVersion(program, purchaseDate);
     if (!version) throw apiError_('NO_VERSION');
     var reminders = buildProgramReminders(program, purchaseDate);
+    requireFriend_(userId);
     if (countReminders(userId) + reminders.length > API_MAX_REMINDERS_PER_USER) throw apiError_('LIMIT_EXCEEDED');
     return addContractWithReminders(userId, {
       carrier: program.carrier,
@@ -84,6 +95,7 @@ var API_HANDLERS = {
     } else {
       throw apiError_('BAD_REQUEST');
     }
+    requireFriend_(userId);
     if (countReminders(userId) + 1 > API_MAX_REMINDERS_PER_USER) throw apiError_('LIMIT_EXCEEDED');
     return { reminder: addReminderRow(userId, r) };
   },

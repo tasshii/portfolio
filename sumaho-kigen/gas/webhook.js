@@ -3,16 +3,16 @@
  * GAS では X-Line-Signature を読めないため署名検証ができない。偽のイベント対策として：
  * - follow では users を作らない（作るのは LIFF からの最初の API 呼び出し＝同意の後）。reply だけ返す
  * - 1リクエストで処理するイベントは最大10件。webhookEventId で重複を除く
- * - Webhook 経由の UrlFetch は1分あたり60回まで（CacheService で数える）
+ * - Webhook 経由の UrlFetch は、users に登録がある人のイベントで1分120回、ない人のイベントで1分30回まで（別々に数える）
  * - replyToken は32桁の16進数の形だけ受け付ける
  * - unfollow はプロフィール API が 404 を返すことを確認してから削除する。
- *   ただし直近30日以内に使っているユーザーは消さない（LIFF だけ使っている人を偽の unfollow から守る）
+ *   友だちでない人は登録できない（api.js の NOT_FRIEND）ので、データがある人の 404 はブロックの確かな証拠になる
  */
 
 var WEBHOOK_MAX_EVENTS = 10;
-var WEBHOOK_FETCH_PER_MINUTE = 60;
+var WEBHOOK_FETCH_PER_MINUTE_REGISTERED = 120;
+var WEBHOOK_FETCH_PER_MINUTE_UNREGISTERED = 30;
 var WEBHOOK_EVENT_TTL_SEC = 21600;
-var WEBHOOK_UNFOLLOW_PROTECT_DAYS = 30;
 
 function handleWebhook(body) {
   var events = (body.events || []).slice(0, WEBHOOK_MAX_EVENTS);
@@ -38,14 +38,19 @@ function isDuplicateEvent_(ev) {
   return false;
 }
 
-/** Webhook 経由の UrlFetch を1回分数える。1分あたりの上限を超えていたら false */
-function takeWebhookFetch_() {
+/**
+ * Webhook 経由の UrlFetch を1回分数える。上限を超えていたら false。
+ * users に登録がある人と、ない人とで別々に数える（偽イベントで本物の利用者の返信が止まらないように）
+ */
+function takeWebhookFetch_(registered) {
   var cache = CacheService.getScriptCache();
-  var key = 'wh_fetch_' + Math.floor(Date.now() / 60000);
+  var kind = registered ? 'reg' : 'unreg';
+  var limit = registered ? WEBHOOK_FETCH_PER_MINUTE_REGISTERED : WEBHOOK_FETCH_PER_MINUTE_UNREGISTERED;
+  var key = 'wh_fetch_' + kind + '_' + Math.floor(Date.now() / 60000);
   var n = Number(cache.get(key) || 0) + 1;
   cache.put(key, String(n), 120);
-  if (n > WEBHOOK_FETCH_PER_MINUTE) {
-    if (n === WEBHOOK_FETCH_PER_MINUTE + 1) console.error('webhook fetch limit exceeded');
+  if (n > limit) {
+    if (n === limit + 1) console.error('webhook fetch limit exceeded: ' + kind);
     return false;
   }
   return true;
@@ -55,8 +60,8 @@ function isReplyToken_(t) {
   return typeof t === 'string' && /^[0-9a-f]{32}$/.test(t);
 }
 
-function reply_(ev, text) {
-  if (!isReplyToken_(ev.replyToken) || !takeWebhookFetch_()) return;
+function reply_(ev, text, registered) {
+  if (!isReplyToken_(ev.replyToken) || !takeWebhookFetch_(registered)) return;
   replyText(ev.replyToken, text);
 }
 
@@ -65,23 +70,25 @@ function handleEvent_(ev) {
   var userId = String(ev.source.userId);
   if (!/^U[0-9a-f]{32}$/.test(userId)) return;
 
+  var user = getUser(userId);
+  var registered = !!user;
+
   switch (ev.type) {
     case 'follow':
-      reply_(ev, welcomeText_());
+      reply_(ev, welcomeText_(), registered);
       break;
 
     case 'unfollow':
-      handleUnfollow_(userId);
+      if (registered) handleUnfollow_(userId);
       break;
 
     case 'message':
       if (!isReplyToken_(ev.replyToken)) return;
       var text = ev.message && ev.message.type === 'text' ? String(ev.message.text || '').trim() : '';
       if (text === '一覧') {
-        touchUser(userId);
-        reply_(ev, listText_(userId));
+        reply_(ev, registered ? listText_(userId) : formatList([], todayJst_()) + '\n\n登録はこちら：' + liffLine_(), registered);
       } else {
-        reply_(ev, usageText_());
+        reply_(ev, usageText_(), registered);
       }
       break;
 
@@ -90,15 +97,9 @@ function handleEvent_(ev) {
   }
 }
 
+/** ブロックされたら、プロフィール API が 404 を返すことを確かめて、すぐに全データを削除する */
 function handleUnfollow_(userId) {
-  var u = getUser(userId);
-  if (!u) return;
-  var last = String(u.last_active_at || u.created_at || '').slice(0, 10);
-  if (isValidDateStr(last) && daysBetween(last, todayJst_()) < WEBHOOK_UNFOLLOW_PROTECT_DAYS) {
-    // 最近使っている人は消さない（1年使われていないデータの自動削除でいずれ消える）
-    return;
-  }
-  if (!takeWebhookFetch_()) return;
+  if (!takeWebhookFetch_(true)) return;
   var status = getProfileStatus(userId);
   if (status === 404) {
     deleteUserData(userId);

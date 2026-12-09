@@ -245,8 +245,58 @@ test('selectDueToday: offset に一致する日だけ選ぶ', () => {
   assert.deepStrictEqual(L.selectDueToday(list, '2026-12-09', false).map((x) => x.offset), [30]);
   assert.deepStrictEqual(L.selectDueToday(list, '2027-01-01', false).map((x) => x.offset), [7]);
   assert.deepStrictEqual(L.selectDueToday(list, '2027-01-08', false).map((x) => x.offset), [0]);
-  assert.deepStrictEqual(L.selectDueToday(list, '2026-12-10', false), []);
+  assert.deepStrictEqual(L.selectDueToday(list, '2026-12-08', false), []); // まだ30日前になっていない
+  assert.deepStrictEqual(L.selectDueToday([rem('a', '2027-01-08', [30, 7, 0], { sent_log: [30] })], '2026-12-10', false), []);
   assert.deepStrictEqual(L.selectDueToday(list, '2027-01-09', false), []); // 期限を過ぎたら出さない
+  const it = L.selectDueToday(list, '2027-01-01', false)[0];
+  assert.deepStrictEqual([it.offset, it.daysLeft, it.markOffsets], [7, 7, [7, 30]]);
+});
+
+test('selectDueToday: 送り漏れの追いつき（一番小さい offset を1回だけ、大きい分も記録）', () => {
+  // 30日前を送り漏れ、今日は残り20日 → 30 の分を送る
+  let r = L.selectDueToday([rem('a', '2027-01-08', [30, 7, 0])], '2026-12-19', false);
+  assert.deepStrictEqual(r.map((x) => [x.offset, x.daysLeft, x.markOffsets]), [[30, 20, [30]]]);
+  // 30日前も7日前も送り漏れ、今日は残り5日 → 7 の分を1回だけ、30 も送信済みにする
+  r = L.selectDueToday([rem('a', '2027-01-08', [30, 7, 0])], '2027-01-03', false);
+  assert.deepStrictEqual(r.map((x) => [x.offset, x.daysLeft, x.markOffsets]), [[7, 5, [7, 30]]]);
+  // 30 は送信済み、7 を送り漏れ → 7 だけ
+  r = L.selectDueToday([rem('a', '2027-01-08', [30, 7, 0], { sent_log: [30] })], '2027-01-03', false);
+  assert.deepStrictEqual(r.map((x) => [x.offset, x.markOffsets]), [[7, [7]]]);
+  // 30 と 7 は送信済みで、0 の日の前 → 何も送らない
+  assert.deepStrictEqual(L.selectDueToday([rem('a', '2027-01-08', [30, 7, 0], { sent_log: [30, 7] })], '2027-01-03', false), []);
+  // 期限当日に、まとめて全部送り漏れ → 0 の分を送り、全部を記録
+  r = L.selectDueToday([rem('a', '2027-01-08', [30, 7, 0])], '2027-01-08', false);
+  assert.deepStrictEqual(r.map((x) => [x.offset, x.markOffsets]), [[0, [0, 7, 30]]]);
+  // due_date を過ぎたものは追いつきの対象にしない
+  assert.deepStrictEqual(L.selectDueToday([rem('a', '2027-01-08', [30, 7, 0])], '2027-01-10', false), []);
+  // 追いつきで送った通知文は、実際の残り日数を出す
+  const s = ctx.formatDigest(ctx.selectDueToday([rem('a', '2027-01-08', [30, 7, 0])], '2027-01-03', false), '2027-01-03');
+  assert.match(s, /あと5日/);
+});
+
+test('selectDueToday: degraded でも追いつきは最小の offset だけ', () => {
+  assert.deepStrictEqual(L.selectDueToday([rem('a', '2027-01-08', [30, 7, 0])], '2027-01-03', true), []);
+  const r = L.selectDueToday([rem('c', '2026-12-16', [30, 7])], '2026-12-12', true);
+  assert.deepStrictEqual(r.map((x) => [x.offset, x.daysLeft, x.markOffsets]), [[7, 4, [7]]]);
+});
+
+test('selectPurgeTargets: 1年使われていなくても、期限が今日以降の active な reminder があれば残す', () => {
+  const users = [
+    { line_user_id: 'U1', created_at: '2025-01-10T09:00:00+09:00', last_active_at: '2025-01-10T09:00:00+09:00' }, // 期限待ち
+    { line_user_id: 'U2', created_at: '2025-01-10T09:00:00+09:00', last_active_at: '2025-01-10T09:00:00+09:00' }, // 期限切れのみ
+    { line_user_id: 'U3', created_at: '2025-01-10T09:00:00+09:00', last_active_at: '2025-06-01T09:00:00+09:00' }, // 最近使った
+    { line_user_id: 'U4', created_at: '2025-01-11T09:00:00+09:00', last_active_at: '' },                         // ちょうど365日
+    { line_user_id: 'U5', created_at: '2025-01-10T09:00:00+09:00', last_active_at: '2025-01-10T09:00:00+09:00' }  // 期限は今日以降だが done
+  ];
+  const reminders = [
+    { line_user_id: 'U1', due_date: '2026-11-30', status: 'active' },
+    { line_user_id: 'U2', due_date: '2026-01-10', status: 'active' },
+    { line_user_id: 'U5', due_date: '2026-03-01', status: 'done' }
+  ];
+  assert.deepStrictEqual(L.selectPurgeTargets(users, reminders, '2026-01-11', 365), ['U2', 'U4', 'U5']);
+  // 期限当日はまだ残す
+  assert.deepStrictEqual(L.selectPurgeTargets(users.slice(1, 2), reminders, '2026-01-10', 365), []);
+  assert.deepStrictEqual(L.selectPurgeTargets([], [], '2026-01-11', 365), []);
 });
 
 test('selectDueToday: 年またぎ・うるう年の offset 計算', () => {

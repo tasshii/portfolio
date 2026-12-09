@@ -188,25 +188,47 @@ function toArray_(v) {
 }
 
 /**
- * 今日通知すべきものを [{reminder, offset}] で返す（期限の近い順）。
+ * 今日通知すべきものを [{reminder, offset, daysLeft, markOffsets}] で返す（期限の近い順）。
+ * - offset: 今回送る分の offset。daysLeft: 期限までの残り日数（今日 → due_date）。
+ * - markOffsets: 送信に成功したら sent_log に記録する offset（追いつきで飛ばした分を含む）。
  * notify_offsets / sent_log は配列でも JSON 文字列でもよい。
+ * 送り漏れの追いつき：まだ送っていない offset のうち、その日を過ぎているもの（offset ≧ 残り日数）があれば、
+ * 一番小さい offset の分を1回だけ送り、それより大きい未送信の offset も送信済みとして記録する。
+ * due_date を過ぎた reminder は対象にしない。
  * degraded のときは各 reminder の最小の offset だけを対象にする。
  */
 function selectDueToday(reminders, todayStr, degraded) {
   var out = [];
   (reminders || []).forEach(function (r) {
     if (!r || r.status !== 'active' || !isValidDateStr(r.due_date)) return;
-    var offsets = toArray_(r.notify_offsets).map(Number);
+    var offsets = toArray_(r.notify_offsets).map(Number).filter(function (o) { return isFinite(o) && o >= 0; });
     if (!offsets.length) return;
     if (degraded) offsets = [Math.min.apply(null, offsets)];
+    var daysLeft = daysBetween(todayStr, r.due_date);
+    if (daysLeft < 0) return;
     var sent = toArray_(r.sent_log).map(Number);
-    var diff = daysBetween(todayStr, r.due_date);
-    if (offsets.indexOf(diff) !== -1 && sent.indexOf(diff) === -1) {
-      out.push({ reminder: r, offset: diff });
-    }
+    var pending = offsets.filter(function (o) { return o >= daysLeft && sent.indexOf(o) === -1; });
+    if (!pending.length) return;
+    pending.sort(function (a, b) { return a - b; });
+    out.push({ reminder: r, offset: pending[0], daysLeft: daysLeft, markOffsets: pending });
   });
-  out.sort(function (a, b) { return a.offset - b.offset; });
+  out.sort(function (a, b) { return a.daysLeft - b.daysLeft; });
   return out;
+}
+
+/**
+ * 自動削除の対象（userId の配列）。last_active_at（なければ created_at）が days 日以上前で、
+ * かつ期限が今日以降の active な reminder を持たないユーザー。
+ */
+function selectPurgeTargets(users, reminders, todayStr, days) {
+  var hasUpcoming = {};
+  (reminders || []).forEach(function (r) {
+    if (r && r.status === 'active' && isValidDateStr(r.due_date) && r.due_date >= todayStr) hasUpcoming[r.line_user_id] = true;
+  });
+  return (users || []).filter(function (u) {
+    var d = String(u.last_active_at || u.created_at || '').slice(0, 10);
+    return isValidDateStr(d) && daysBetween(d, todayStr) >= days && !hasUpcoming[u.line_user_id];
+  }).map(function (u) { return u.line_user_id; });
 }
 
 function offsetText_(offset) {
@@ -218,9 +240,10 @@ function formatDigest(items, todayStr) {
   var lines = ['【期限のお知らせ】' + formatJpDate(todayStr), ''];
   (items || []).forEach(function (it) {
     var r = it.reminder;
-    var when = r.type === 'return_start' && it.offset === 0
+    var left = it.daysLeft != null ? it.daysLeft : it.offset;
+    var when = r.type === 'return_start' && left === 0
       ? '今日からお得に返却できます'
-      : offsetText_(it.offset);
+      : offsetText_(left);
     lines.push('■' + r.label);
     lines.push('　' + formatJpDate(r.due_date) + '　' + when);
   });
@@ -295,6 +318,6 @@ if (typeof module !== 'undefined' && module.exports) {
     monthIndexToYm: monthIndexToYm, findVersion: findVersion, buildProgramReminders: buildProgramReminders,
     buildOptionReminder: buildOptionReminder, buildDiscountReminder: buildDiscountReminder,
     buildCustomReminder: buildCustomReminder, selectDueToday: selectDueToday, formatDigest: formatDigest,
-    formatList: formatList, splitForLine: splitForLine, findStaleVersions: findStaleVersions
+    formatList: formatList, selectPurgeTargets: selectPurgeTargets, splitForLine: splitForLine, findStaleVersions: findStaleVersions
   };
 }

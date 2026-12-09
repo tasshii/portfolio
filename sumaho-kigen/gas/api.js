@@ -15,8 +15,8 @@ function apiError_(code) {
 function handleApi(body) {
   try {
     if (!body || typeof body !== 'object' || typeof body.action !== 'string') throw apiError_('BAD_REQUEST');
+    if (!Object.prototype.hasOwnProperty.call(API_HANDLERS, body.action)) throw apiError_('UNKNOWN_ACTION');
     var handler = API_HANDLERS[body.action];
-    if (!handler) throw apiError_('UNKNOWN_ACTION');
     var userId = verifyIdToken(body.idToken);
     if (!userId) throw apiError_('INVALID_TOKEN');
     upsertUser(userId);

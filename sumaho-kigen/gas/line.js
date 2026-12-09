@@ -103,3 +103,27 @@ function safeBody_(res) {
     return '';
   }
 }
+
+/**
+ * 今月の送信数（LINE が数えた値）を返す。取得に失敗したら null。
+ * GET /v2/bot/message/quota/consumption → {totalUsage}
+ */
+function getQuotaConsumption() {
+  try {
+    var res = UrlFetchApp.fetch(LINE_API + '/v2/bot/message/quota/consumption', {
+      method: 'get',
+      headers: lineHeaders_(),
+      muteHttpExceptions: true
+    });
+    var code = res.getResponseCode();
+    if (code !== 200) {
+      console.error('quota consumption failed: HTTP ' + code);
+      return null;
+    }
+    var n = Number(JSON.parse(res.getContentText()).totalUsage);
+    return isFinite(n) ? n : null;
+  } catch (e) {
+    console.error('quota consumption error: ' + e);
+    return null;
+  }
+}

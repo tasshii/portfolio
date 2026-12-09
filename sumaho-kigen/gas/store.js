@@ -172,6 +172,17 @@ function upsertUser(userId) {
   });
 }
 
+/** 既存ユーザーの last_active_at だけを更新する（いなければ何もしない） */
+function touchUser(userId) {
+  return withLock_(function () {
+    var u = getUser(userId);
+    if (!u) return false;
+    u.last_active_at = nowJst_();
+    updateRow_('users', u);
+    return true;
+  });
+}
+
 function setNotifyEnabled(userId, enabled) {
   return withLock_(function () {
     var u = getUser(userId);
@@ -282,21 +293,21 @@ function appendSentLog(updates) {
   });
 }
 
-/** last_active_at が days 日以上前のユーザーを削除する。削除した userId の配列を返す */
+/**
+ * 1年使われていないユーザーを削除する（対象の決め方は logic.js の selectPurgeTargets）。
+ * 削除した userId の配列を返す
+ */
 function purgeInactiveUsers(todayStr, days) {
-  var targets = listUsers().filter(function (u) {
-    var d = String(u.last_active_at || u.created_at || '').slice(0, 10);
-    return isValidDateStr(d) && daysBetween(d, todayStr) >= days;
-  }).map(function (u) { return u.line_user_id; });
-  if (!targets.length) return [];
-  withLock_(function () {
+  return withLock_(function () {
+    var targets = selectPurgeTargets(listUsers(), listAllReminders(), todayStr, days);
+    if (!targets.length) return [];
     var set = {};
     targets.forEach(function (id) { set[id] = true; });
     removeWhere_('reminders', function (r) { return set[r.line_user_id]; });
     removeWhere_('contracts', function (r) { return set[r.line_user_id]; });
     removeWhere_('users', function (r) { return set[r.line_user_id]; });
+    return targets;
   });
-  return targets;
 }
 
 // ---------- send_log ----------

@@ -1,0 +1,173 @@
+{
+  "updated_at": "2026-12-09",
+  "disclaimer": "情報は2026年12月時点。必ず公式サイトで確認してください。",
+  "programs": [
+    {
+      "code": "docomo_kaedoki",
+      "carrier": "docomo",
+      "carrier_name": "ドコモ",
+      "name": "いつでもカエドキプログラム",
+      "versions": [
+        {
+          "version": "2022-07",
+          "effective_from": "2022-07-01",
+          "effective_to": "2026-03-04",
+          "anchor": "purchase_month_as_1",
+          "windows": [
+            { "label": "残価の支払いが不要になる返却の期限", "from_month": null, "to_month": 23 }
+          ],
+          "shipping": { "arrival": "next_month_end" },
+          "fee_max_yen": 0,
+          "notes": "【未確認】公式ページを本文で確認できていない（検索結果・報道の要約のみ）。23カ月目までに返却すると24回目（残価）の支払いが不要、返却しないと支払いが延長される、郵送は利用申込みの翌月末必着、は検索結果の要約で確認。プログラム利用料0円は「2026/3/5以降の加入から利用料が新設」という報道からの推定。effective_from（2022-07-01の提供開始）と anchor（購入月を1カ月目）は推定。別プログラム「いつでもカエドキプログラム+」はこのデータに含まない。",
+          "source_url": "https://www.docomo.ne.jp/campaign_event/kaedoki_program/",
+          "checked_at": "2026-12-09",
+          "verified": false
+        },
+        {
+          "version": "2026-03",
+          "effective_from": "2026-03-05",
+          "effective_to": null,
+          "anchor": "purchase_month_as_1",
+          "windows": [
+            { "label": "残価の支払いが不要になる返却の期限", "from_month": null, "to_month": 23 }
+          ],
+          "shipping": { "arrival": "next_month_end" },
+          "fee_max_yen": 22000,
+          "notes": "【未確認】公式ページを本文で確認できていない。2026/2/19発表・2026/3/5以降の個人の加入から、返却して特典を使うときに「プログラム利用料」最大22,000円（機種・容量・加入時期で異なる）、ドコモで買い替える場合は「ドコモで買替えおトク割」で免除、は検索結果（報道・ドコモ発表資料の要約）で確認。23カ月目までの返却条件と翌月末必着が改定後も同じかは未確認。anchor（購入月を1カ月目）は推定。",
+          "source_url": "https://www.docomo.ne.jp/campaign_event/kaedoki_program/",
+          "checked_at": "2026-12-09",
+          "verified": false
+        }
+      ]
+    },
+    {
+      "code": "au_smatoku",
+      "carrier": "au",
+      "carrier_name": "au",
+      "name": "スマホトクするプログラム",
+      "versions": [
+        {
+          "version": "2021-09",
+          "effective_from": "2021-09-17",
+          "effective_to": "2026-02-25",
+          "anchor": "purchase_month_as_1",
+          "windows": [
+            { "label": "返却できるようになる時期", "from_month": 13, "to_month": null },
+            { "label": "最終回の支払いが不要になる返却の期限", "from_month": null, "to_month": 25 }
+          ],
+          "shipping": { "arrival": "unknown" },
+          "fee_max_yen": 22000,
+          "notes": "【未確認】公式ページを本文で確認できていない。提供開始2021/9/17、新規受付終了2026/2/25、購入後13カ月目〜25カ月目に回収されると最終回分が不要、条件を満たさない場合は最大22,000円の支払いが必要な場合あり、25カ月目に返却しないと残りを24回に再分割、は検索結果の要約（au公式ページの抜粋）で確認。anchor（購入月を1カ月目）は推定。返却端末の到着期限は不明。",
+          "source_url": "https://www.au.com/mobile/tokusuru-program/",
+          "checked_at": "2026-12-09",
+          "verified": false
+        }
+      ]
+    },
+    {
+      "code": "au_smatoku_plus",
+      "carrier": "au",
+      "carrier_name": "au",
+      "name": "スマホトクするプログラム+",
+      "versions": [
+        {
+          "version": "2026-02",
+          "effective_from": "2026-02-26",
+          "effective_to": null,
+          "anchor": "purchase_month_as_1",
+          "windows": [
+            { "label": "返却できるようになる時期", "from_month": 13, "to_month": null },
+            { "label": "最終回の支払いが不要になる返却の期限", "from_month": null, "to_month": 25 }
+          ],
+          "shipping": { "arrival": "unknown" },
+          "fee_max_yen": 22000,
+          "notes": "【未確認】公式ページを本文で確認できていない。2026/2/26開始、残価設定型24回払い、購入後13カ月目〜25カ月目に返却し特典利用料（機種により最大22,000円）を払うと最終回が不要、は報道（ケータイWatch）と検索結果の要約で確認。特典利用料は機種・購入日・利用期間で異なり、au公式PDFで月ごとに更新される。25カ月目が期限の上限かどうか（PDFでは29カ月目までの表もあるとの要約あり）は未確認。anchor（購入月を1カ月目）は推定。返却端末の到着期限は不明。",
+          "source_url": "https://www.au.com/mobile/tokusuru-program-plus/",
+          "checked_at": "2026-12-09",
+          "verified": false
+        }
+      ]
+    },
+    {
+      "code": "softbank_shintoku",
+      "carrier": "softbank",
+      "carrier_name": "ソフトバンク",
+      "name": "新トクするサポート",
+      "versions": [
+        {
+          "version": "legacy",
+          "effective_from": "2021-01-01",
+          "effective_to": "2025-10-16",
+          "anchor": "next_month_as_1",
+          "windows": [
+            { "label": "特典を使えるようになる時期", "from_month": 13, "to_month": null }
+          ],
+          "shipping": { "arrival": "next_month_end" },
+          "fee_max_yen": 12100,
+          "notes": "【未確認】公式ページを本文で確認できていない。受付終了2025/10/16は解説記事1件（オールコネクト）の記述のみ。2025/8/20〜10/16は「+」版と受付期間が重なる可能性がある。effective_from は推定（提供開始日は未調査。早めの日付を入れてある）。窓（13カ月目以降）はプレミアムの条件の推定で、スタンダードは25カ月目以降の可能性がある。fee_max_yen は旧プレミアム向け「早トクオプション利用料」12,100円（2024年公開の一覧の要約）からの推定。anchor（購入翌月を1カ月目）は推定。",
+          "source_url": "https://www.softbank.jp/mobile/products/tokusuru-support/",
+          "checked_at": "2026-12-09",
+          "verified": false
+        }
+      ]
+    },
+    {
+      "code": "softbank_shintoku_plus",
+      "carrier": "softbank",
+      "carrier_name": "ソフトバンク",
+      "name": "新トクするサポート+",
+      "versions": [
+        {
+          "version": "2025-08",
+          "effective_from": "2025-08-20",
+          "effective_to": null,
+          "anchor": "next_month_as_1",
+          "windows": [
+            { "label": "特典A（あんしん保証パック加入が条件）を使える時期", "from_month": 13, "to_month": null },
+            { "label": "特典Bを使える時期", "from_month": 25, "to_month": null }
+          ],
+          "shipping": { "arrival": "next_month_end" },
+          "fee_max_yen": 22000,
+          "notes": "【未確認】公式ページを本文で確認できていない。2025/8/20開始（報道2社）、48回払い、特典A＝13〜24カ月目に申込（あんしん保証パック加入が条件、最大36回分不要）、特典B＝25カ月目以降に申込（最大24回分不要）、申込の翌月末までに回収・査定完了、特典利用料は最大22,000円（ソフトバンクで買い替えると0円）、は検索結果の要約で確認。2026/8/19に査定基準・故障時負担金を変更（公式ページの記載の要約）。特典Aの24カ月目は「期限」ではなく特典Bへ移るだけなので、期限ウィンドウにはしていない。anchor（購入翌月を1カ月目）は推定。",
+          "source_url": "https://www.softbank.jp/mobile/campaigns/list/new-tokusuru-support-plus/",
+          "checked_at": "2026-12-09",
+          "verified": false
+        }
+      ]
+    },
+    {
+      "code": "rakuten_kaikae",
+      "carrier": "rakuten",
+      "carrier_name": "楽天モバイル",
+      "name": "買い替え超トクプログラム",
+      "versions": [
+        {
+          "version": "current",
+          "effective_from": "2021-01-01",
+          "effective_to": null,
+          "anchor": "purchase_month_as_1",
+          "windows": [
+            { "label": "最大24回分が不要になる返却ができる時期", "from_month": 25, "to_month": null }
+          ],
+          "shipping": { "arrival": "next_month_15" },
+          "fee_max_yen": 3300,
+          "notes": "【未確認】公式ページを本文で確認できていない。48回払い・25カ月目以降の返却で最大24回分が不要、は検索結果の要約で確認。数え方は解説記事（appllio）で「製品を受け取った月を1カ月目」とされ、ここでは購入月＝1カ月目として扱う（受取月と購入月がずれる場合あり）。返送期限は、解約時は申出月の翌月15日まで、乗り換え時は新製品の受取日から20日以内（公式案内の要約）。shipping は解約時の条件で入れてある。fee_max_yen 3,300円はiPhoneの事務手数料とする記事の記述からの推定。2026/12/1から故障・損傷品の扱いを変更（修理費を払って返却するか、返却せず残債を払うかを選べる）。effective_from は推定（提供開始日は未調査。早めの日付を入れてある）。",
+          "source_url": "https://network.mobile.rakuten.co.jp/service/replacement-program/",
+          "checked_at": "2026-12-09",
+          "verified": false
+        }
+      ]
+    }
+  ],
+  "mvno_bands": [
+    { "data_gb_max": 3, "typical_monthly_yen": 1000 },
+    { "data_gb_max": 10, "typical_monthly_yen": 1500 },
+    { "data_gb_max": 20, "typical_monthly_yen": 2000 },
+    { "data_gb_max": null, "typical_monthly_yen": 3300 }
+  ],
+  "mvno_bands_note": "【推定】主要な格安SIM・サブブランドの公開料金（割引なし・1回線・税込）から、各帯で「よくある価格」を丸めた目安。最安値ではない。参考にした値（検索結果の要約で、各社公式では未確認）：3GB＝日本通信 約730円、LINEMO 990円、IIJmio 950円、楽天モバイル 1,078円〜／10GB＝日本通信 1,390円ほか 1,400〜2,000円台／20GB＝日本通信 1,390円、IIJmio 2,000円、mineo 2,178円／無制限＝楽天モバイル 3,278円。通話料・キャンペーンは含まない。2026年12月時点の各社公式料金で見直すこと。",
+  "affiliate_links": [
+    { "name": "（例）格安SIM A", "url": "", "note": "ASPの審査が通ったら url を入れる" },
+    { "name": "（例）格安SIM B", "url": "", "note": "ASPの審査が通ったら url を入れる" }
+  ]
+}

@@ -343,6 +343,14 @@
     }
   }
 
+  function showLauncher() {
+    $('boot-message').hidden = true;
+    var link = $('launcher-link');
+    // 自動でリダイレクトしない（iOS ではユーザーのタップでないと LINE アプリに移らないことがある）
+    link.href = 'https://liff.line.me/' + encodeURIComponent(cfg.LIFF_ID);
+    $('launcher').hidden = false;
+  }
+
   function showFatal() {
     var m = $('boot-message');
     m.textContent = '読み込みに失敗しました。LINE を再起動してください。';
@@ -372,6 +380,13 @@
   }
 
   function boot() {
+    // ホーム画面のアイコンから起動（standalone）したときは、LINE で開くための入口だけを出す。
+    // iOS のホーム画面アプリは Safari と Cookie を共有せず、外部ブラウザでの LINE ログインから戻れないおそれがあるため、
+    // liff.init もログインも行わない。
+    if (cfg.LIFF_ID && !forcedDemo() && isStandalone()) {
+      showLauncher();
+      return;
+    }
     Promise.all([detectMode(), loadPlans()]).then(function (r) {
       mode = r[0];
       $('mode-badge').hidden = mode !== 'demo';
@@ -1009,6 +1024,7 @@
    * - ホーム画面から起動中（standalone）はボタンも案内も出さない
    * ------------------------------------------------------------------ */
   var A2HS_HINT_KEY = 'sumahoKigen.a2hsHint';
+  var A2HS_DESC = '追加したアイコンから、ワンタップで LINE のこの画面を開けます。';
   var deferredInstall = null;
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
@@ -1046,7 +1062,7 @@
     help.hidden = true;
     openBrowser.hidden = true;
     help.replaceChildren();
-    $('a2hs-desc').textContent = 'ホーム画面にアイコンを置くと、次から1回のタップで開けます。';
+    $('a2hs-desc').textContent = A2HS_DESC;
 
     if (isInLineClient()) {
       if (canLiffShortcut()) {
@@ -1120,7 +1136,8 @@
   function setupA2hs() {
     $('a2hs-btn').addEventListener('click', runA2hs);
     $('a2hs-open-browser').addEventListener('click', function () {
-      var url = location.href.split('#')[0];
+      // liff.state や認可コードなどのクエリは渡さない
+      var url = location.origin + location.pathname;
       if (window.liff && mode === 'liff') liff.openWindow({ url: url, external: true });
       else window.open(url, '_blank', 'noopener');
     });

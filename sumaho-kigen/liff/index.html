@@ -32,6 +32,15 @@
   <main id="main" tabindex="-1">
     <p id="boot-message" class="boot">読み込み中…</p>
 
+    <!-- ホーム画面のアイコンから起動したとき：LINE で開くための入口 -->
+    <section id="launcher" class="launcher" aria-labelledby="launcher-title" hidden>
+      <img src="icons/icon-192.png" alt="" width="96" height="96" class="launcher-icon">
+      <h2 id="launcher-title">スマホ期限リマインダー</h2>
+      <p>登録や確認は LINE の中で行います。下のボタンを押すと LINE が開きます。</p>
+      <a id="launcher-link" class="btn btn-primary btn-block" href="https://liff.line.me/">LINE で開く</a>
+      <p class="hint">LINE が開かないときは、LINE アプリを最新にしてから、もう一度押してください。</p>
+    </section>
+
     <!-- 0. 友だち追加のお願い（LIFF モードで友だちでないとき） -->
     <section id="friend-gate" class="card" aria-labelledby="friend-gate-title" hidden>
       <h2 id="friend-gate-title" tabindex="-1">友だち追加のお願い</h2>
@@ -79,7 +88,7 @@
           <button type="button" id="ics-all" class="btn btn-secondary btn-small">すべてカレンダーに追加（.ics）</button>
         </div>
         <div id="a2hs-hint" class="hint-banner" role="region" aria-label="ホーム画面に追加のご案内" hidden>
-          <p>次から開きやすくするために、ホーム画面に追加できます。</p>
+          <p>次から開きやすくするために、ホーム画面に追加できます。追加したアイコンから、ワンタップで LINE のこの画面を開けます。</p>
           <div class="card-actions">
             <button type="button" id="a2hs-hint-go" class="btn btn-secondary btn-small">追加のしかたを見る</button>
             <button type="button" id="a2hs-hint-close" class="btn btn-ghost btn-small">閉じる</button>
@@ -239,7 +248,7 @@
         </div>
         <div class="card" id="a2hs-card" aria-labelledby="a2hs-title" tabindex="-1">
           <h3 id="a2hs-title">ホーム画面に追加</h3>
-          <p id="a2hs-desc" class="hint">ホーム画面にアイコンを置くと、次から1回のタップで開けます。</p>
+          <p id="a2hs-desc" class="hint">追加したアイコンから、ワンタップで LINE のこの画面を開けます。</p>
           <button type="button" id="a2hs-btn" class="btn btn-primary btn-block" hidden>ホーム画面に追加</button>
           <div id="a2hs-help" class="a2hs-help" hidden></div>
           <button type="button" id="a2hs-open-browser" class="btn btn-secondary btn-block" hidden>ブラウザで開く</button>

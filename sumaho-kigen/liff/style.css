@@ -319,6 +319,12 @@ input[type="radio"], input[type="checkbox"] { width: 22px; height: 22px; accent-
 .a2hs-help .hint { margin-top: 4px; }
 #a2hs-card:focus { outline: none; }
 
+/* 起動画面（ホーム画面のアイコンから開いたとき） */
+.launcher { text-align: center; padding: 32px 8px; }
+.launcher-icon { border-radius: 22px; box-shadow: 0 4px 16px rgba(0,0,0,.15); margin-bottom: 12px; }
+.launcher h2 { margin: 4px 0 12px; }
+.launcher .btn { margin: 16px 0 8px; text-decoration: none; }
+
 /* フッター */
 .app-footer { max-width: 640px; margin: 0 auto; padding: 8px 16px 24px; color: var(--muted); font-size: 0.875rem; }
 

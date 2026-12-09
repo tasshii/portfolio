@@ -13,92 +13,9 @@
   var CONSENT_VERSION = '2026-12-09';
 
   /* ------------------------------------------------------------------
-   * 期限計算（gas/logic.js と同じ規則。デモモードとプレビュー用）
-   * 日付は文字列 YYYY-MM-DD / YYYY-MM のまま扱い、UTC で計算してタイムゾーンの影響を避ける。
+   * 期限計算は liff/calc.js（gas/logic.js と同じ規則）
    * ------------------------------------------------------------------ */
-  var Calc = (function () {
-    function pad2(n) { return (n < 10 ? '0' : '') + n; }
-    function isYmd(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(toUtc(s)); }
-    function isYm(s) { return typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s); }
-    function toUtc(s) {
-      var p = s.split('-').map(Number);
-      var t = Date.UTC(p[0], p[1] - 1, p[2]);
-      var d = new Date(t);
-      // 2027-02-31 のような存在しない日付を弾く
-      if (d.getUTCFullYear() !== p[0] || d.getUTCMonth() !== p[1] - 1 || d.getUTCDate() !== p[2]) return NaN;
-      return t;
-    }
-    function fromUtc(t) {
-      var d = new Date(t);
-      return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
-    }
-    function addMonthsYm(ym, k) {
-      var p = ym.split('-').map(Number);
-      var idx = p[0] * 12 + (p[1] - 1) + k;
-      return Math.floor(idx / 12) + '-' + pad2((idx % 12) + 1);
-    }
-    function lastDayOfMonth(ym) {
-      var p = ym.split('-').map(Number);
-      return ym + '-' + pad2(new Date(Date.UTC(p[0], p[1], 0)).getUTCDate());
-    }
-    function firstDayOfMonth(ym) { return ym + '-01'; }
-    function addDays(s, n) { return fromUtc(toUtc(s) + n * 86400000); }
-    function daysBetween(a, b) { return Math.round((toUtc(b) - toUtc(a)) / 86400000); }
-    function todayTokyo() {
-      // en-CA の書式は YYYY-MM-DD
-      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-    }
-
-    // n カ月目の年月。anchor の意味は SPEC.md「日付の扱い」。
-    function monthIndexToYm(purchaseYm, n, anchor) {
-      if (anchor === 'purchase_month_as_1') return addMonthsYm(purchaseYm, n - 1);
-      if (anchor === 'next_month_as_1' || anchor === 'first_billing_month_as_1') return addMonthsYm(purchaseYm, n);
-      throw new Error('unknown anchor: ' + anchor);
-    }
-
-    // effective_from <= 加入日 <= effective_to（null は上限なし）
-    function findVersion(program, purchaseDate) {
-      var vs = (program && program.versions) || [];
-      for (var i = 0; i < vs.length; i++) {
-        var v = vs[i];
-        if (v.effective_from && purchaseDate < v.effective_from) continue;
-        if (v.effective_to && purchaseDate > v.effective_to) continue;
-        return v;
-      }
-      return null;
-    }
-
-    function buildProgramReminders(program, purchaseDate) {
-      var v = findVersion(program, purchaseDate);
-      if (!v) return [];
-      var ym = purchaseDate.slice(0, 7);
-      var out = [];
-      (v.windows || []).forEach(function (w) {
-        if (w.to_month != null) {
-          out.push({ type: 'return', label: w.label + 'の期限', due_date: lastDayOfMonth(monthIndexToYm(ym, w.to_month, v.anchor)), notify_offsets: [30, 7, 0] });
-        } else if (w.from_month != null) {
-          out.push({ type: 'return_start', label: w.label + '（ここから得に返却できます）', due_date: firstDayOfMonth(monthIndexToYm(ym, w.from_month, v.anchor)), notify_offsets: [0] });
-        }
-      });
-      return out;
-    }
-    function buildOptionReminder(o) {
-      return { type: 'option_cancel', label: o.name, due_date: o.freeUntil, notify_offsets: [3, 0] };
-    }
-    function buildDiscountReminder(o) {
-      return { type: 'discount_end', label: o.name, due_date: firstDayOfMonth(o.endYm), notify_offsets: [30, 0] };
-    }
-    function buildCustomReminder(o) {
-      return { type: 'custom', label: o.label, due_date: o.dueDate, notify_offsets: [3, 0] };
-    }
-
-    return {
-      isYmd: isYmd, isYm: isYm, addDays: addDays, daysBetween: daysBetween, lastDayOfMonth: lastDayOfMonth,
-      todayTokyo: todayTokyo, monthIndexToYm: monthIndexToYm, findVersion: findVersion,
-      buildProgramReminders: buildProgramReminders, buildOptionReminder: buildOptionReminder,
-      buildDiscountReminder: buildDiscountReminder, buildCustomReminder: buildCustomReminder
-    };
-  })();
+  var Calc = window.Calc; // liff/calc.js
 
   /* ------------------------------------------------------------------
    * .ics（RFC 5545）。終日イベント、CRLF、75オクテットで折り返し。
@@ -242,8 +159,16 @@
    * API（本番は GAS、デモは localStorage）
    * ------------------------------------------------------------------ */
   var ERROR_TEXT = {
-    NO_VERSION: 'この購入日に当てはまるプログラムの条件が見つかりませんでした。日付を手入力してください。'
+    BAD_REQUEST: '入力内容を確認してください。',
+    UNKNOWN_ACTION: 'この操作には対応していません。画面を開き直してください。',
+    INVALID_TOKEN: 'ログインの有効期限が切れました。もう一度ログインします。',
+    NO_PROGRAM: 'プログラムが見つかりませんでした。画面を開き直してください。',
+    NO_VERSION: 'この購入日に当てはまるプログラムの条件が見つかりませんでした。日付を手入力してください。',
+    LIMIT_EXCEEDED: '登録できるのは100件までです。',
+    NETWORK: '通信に失敗しました。電波の良い場所でもう一度お試しください。',
+    SERVER_ERROR: 'サーバーでエラーが起きました。時間をおいてもう一度お試しください。'
   };
+  var LIMIT = 100;
 
   function callApi(action, payload) {
     if (mode === 'demo') {
@@ -252,14 +177,14 @@
       });
     }
     var idToken = window.liff && liff.getIDToken();
-    if (!idToken) return Promise.resolve({ ok: false, error: 'ログイン情報を取得できませんでした。画面を開き直してください。' });
+    if (!idToken) return Promise.resolve({ ok: false, error: 'INVALID_TOKEN' });
     var body = Object.assign({}, payload || {}, { action: action, idToken: idToken });
     return fetch(cfg.GAS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body)
     }).then(function (res) { return res.json(); })
-      .catch(function () { return { ok: false, error: '通信に失敗しました。電波の良い場所でもう一度お試しください。' }; });
+      .catch(function () { return { ok: false, error: 'NETWORK' }; });
   }
 
   // 失敗したらメッセージを出して null を返す
@@ -269,8 +194,13 @@
     document.body.setAttribute('aria-busy', 'true');
     return callApi(action, payload).then(function (res) {
       if (!res || res.ok !== true) {
-        var err = (res && res.error) || 'エラーが発生しました。';
-        if (!(err === 'NO_VERSION' && action === 'addContract')) toast(ERROR_TEXT[err] || err, true);
+        var err = (res && res.error) || 'SERVER_ERROR';
+        if (err === 'INVALID_TOKEN' && mode === 'liff') {
+          toast(ERROR_TEXT.INVALID_TOKEN, true);
+          setTimeout(function () { liff.login({ redirectUri: location.href }); }, 800);
+          return { error: err };
+        }
+        if (!(err === 'NO_VERSION' && action === 'addContract')) toast(ERROR_TEXT[err] || 'エラーが発生しました。もう一度お試しください。', true);
         return { error: err };
       }
       return { data: res.data || {} };
@@ -305,15 +235,17 @@
           return ok({ notifyEnabled: s.notifyEnabled, contracts: s.contracts, reminders: s.reminders });
         case 'addContract': {
           var program = findProgram(p.programCode);
-          if (!program || program.carrier !== p.carrier) return ng('プログラムが見つかりません。');
-          if (!Calc.isYmd(p.purchaseDate)) return ng('購入日が正しくありません。');
+          if (!Calc.isYmd(p.purchaseDate)) return ng('BAD_REQUEST');
+          if (!program || program.carrier !== p.carrier) return ng('NO_PROGRAM');
           var v = Calc.findVersion(program, p.purchaseDate);
           if (!v) return ng('NO_VERSION');
           var contract = {
             contract_id: uuid(), carrier: p.carrier, program_code: p.programCode, version: v.version,
             purchase_date: p.purchaseDate, created_at: new Date().toISOString()
           };
-          var rs = Calc.buildProgramReminders(program, p.purchaseDate).map(function (r) { return Demo.newReminder(r, contract.contract_id); });
+          var built = Calc.buildProgramReminders(program, p.purchaseDate);
+          if (s.reminders.length + built.length > LIMIT) return ng('LIMIT_EXCEEDED');
+          var rs = built.map(function (r) { return Demo.newReminder(r, contract.contract_id); });
           s.contracts.push(contract);
           s.reminders = s.reminders.concat(rs);
           return ok({ contract: contract, reminders: rs });
@@ -321,17 +253,18 @@
         case 'addReminder': {
           var base;
           if (p.kind === 'option') {
-            if (!p.name || !Calc.isYmd(p.freeUntil)) return ng('入力内容を確認してください。');
+            if (!p.name || !Calc.isYmd(p.freeUntil)) return ng('BAD_REQUEST');
             base = Calc.buildOptionReminder({ name: p.name, freeUntil: p.freeUntil });
           } else if (p.kind === 'discount') {
-            if (!p.name || !Calc.isYm(p.endYm)) return ng('入力内容を確認してください。');
+            if (!p.name || !Calc.isYm(p.endYm)) return ng('BAD_REQUEST');
             base = Calc.buildDiscountReminder({ name: p.name, endYm: p.endYm });
           } else if (p.kind === 'custom') {
-            if (!p.label || !Calc.isYmd(p.dueDate)) return ng('入力内容を確認してください。');
+            if (!p.label || !Calc.isYmd(p.dueDate)) return ng('BAD_REQUEST');
             base = Calc.buildCustomReminder({ label: p.label, dueDate: p.dueDate });
           } else {
-            return ng('種類が正しくありません。');
+            return ng('BAD_REQUEST');
           }
+          if (s.reminders.length + 1 > LIMIT) return ng('LIMIT_EXCEEDED');
           var r = Demo.newReminder(base, '');
           s.reminders.push(r);
           return ok({ reminder: r });
@@ -350,7 +283,7 @@
           localStorage.removeItem(DEMO_KEY);
           return { ok: true, data: {} };
         default:
-          return ng('不明な操作です。');
+          return ng('UNKNOWN_ACTION');
       }
     }
   };
@@ -450,6 +383,7 @@
       setupAddForms();
       setupDiag();
       setupSettings();
+      setupIcsDialog();
       $('ics-all').addEventListener('click', function () { downloadIcs(sortedReminders(), 'sumaho-kigen-all.ics'); });
     }
     refresh();
@@ -525,7 +459,7 @@
     var d = Calc.daysBetween(today, due);
     if (d > 0) return { text: 'あと' + d + '日', cls: d <= 7 ? 'remain-soon' : 'remain' };
     if (d === 0) return { text: '今日が期限', cls: 'remain-today' };
-    return { text: Math.abs(d) + '日前に過ぎました', cls: 'remain-past' };
+    return { text: '期限切れ', cls: 'remain-past', past: true };
   }
 
   function renderList() {
@@ -549,18 +483,15 @@
 
       var meta = el('div', { className: 'reminder-meta' });
       if (pv.program) meta.appendChild(el('p', {}, pv.program.carrier_name + '・' + pv.program.name));
-      if (r.type === 'return' && pv.version && pv.version.shipping) {
-        var st = SHIPPING_TEXT[pv.version.shipping.arrival];
-        if (st) meta.appendChild(el('p', {}, st));
-      }
 
       var labelId = 'rem-' + r.reminder_id;
-      var li = el('li', { className: 'reminder-card', 'aria-labelledby': labelId },
+      if (remain.past) badges.insertBefore(el('span', { className: 'badge badge-expired' }, '期限切れ'), badges.firstChild);
+      var li = el('li', { className: 'reminder-card' + (remain.past ? ' is-expired' : ''), 'aria-labelledby': labelId },
         badges,
         el('p', { className: 'reminder-label', id: labelId }, r.label),
         el('p', { className: 'reminder-date' },
           el('span', {}, jpDate(r.due_date)),
-          el('span', { className: 'remain ' + remain.cls }, remain.text)),
+          remain.past ? null : el('span', { className: 'remain ' + remain.cls }, remain.text)),
         meta,
         el('div', { className: 'card-actions' },
           el('button', {
@@ -617,18 +548,58 @@
       var pv = versionOfContract(contractOf(r));
       var desc = [];
       if (pv.program) desc.push(pv.program.carrier_name + '・' + pv.program.name);
-      if (r.type === 'return' && pv.version && pv.version.shipping && SHIPPING_TEXT[pv.version.shipping.arrival]) desc.push(SHIPPING_TEXT[pv.version.shipping.arrival]);
       if (pv.version && pv.version.source_url) desc.push('公式：' + pv.version.source_url);
       desc.push('期限は目安です。必ず公式サイトで確認してください。');
       return { uid: r.reminder_id + '@sumaho-kigen', date: r.due_date, summary: r.label, description: desc.join('\n') };
     }));
-    var blob = new Blob([text], { type: 'text/calendar;charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    var a = el('a', { href: url, download: filename });
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    if (mode === 'liff' && window.liff && liff.isInClient()) {
+      // LINE 内のブラウザは blob のダウンロードに対応していない端末があるため、外部ブラウザに渡す
+      try {
+        var p = liff.openWindow({ url: 'data:text/calendar;charset=utf-8,' + encodeURIComponent(text), external: true });
+        if (p && typeof p.catch === 'function') p.catch(function () { showIcsText(text); });
+      } catch (e) {
+        showIcsText(text);
+      }
+      return;
+    }
+    try {
+      var blob = new Blob([text], { type: 'text/calendar;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = el('a', { href: url, download: filename });
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+    } catch (e) {
+      showIcsText(text);
+    }
+  }
+
+  // ダウンロードできない環境向け：内容を表示してコピーしてもらう
+  function showIcsText(text) {
+    var dlg = $('ics-dialog');
+    $('ics-text').value = text;
+    $('ics-copy-status').textContent = '';
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+    $('ics-text').focus();
+  }
+  function setupIcsDialog() {
+    var dlg = $('ics-dialog');
+    $('ics-copy').addEventListener('click', function () {
+      var ta = $('ics-text');
+      var done = function () { $('ics-copy-status').textContent = 'コピーしました。カレンダーアプリやメモに貼り付けて、拡張子 .ics のファイルとして保存してください。'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ta.value).then(done, function () { ta.select(); document.execCommand('copy'); done(); });
+      } else {
+        ta.select();
+        document.execCommand('copy');
+        done();
+      }
+    });
+    $('ics-close').addEventListener('click', function () {
+      if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+    });
   }
 
   /* ------------------------------------------------------------------
@@ -915,7 +886,7 @@
   }
 
   // テスト用に計算部分だけ公開する（画面の動作には使わない）
-  window.SumahoKigen = { Calc: Calc, Ics: Ics };
+  window.SumahoKigen = { Ics: Ics };
 
   boot();
 })();

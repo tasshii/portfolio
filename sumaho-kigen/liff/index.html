@@ -232,7 +232,20 @@
     </p>
   </footer>
 
+  <dialog id="ics-dialog" class="ics-dialog" aria-labelledby="ics-dialog-title">
+    <h2 id="ics-dialog-title">カレンダー用のデータ</h2>
+    <p class="hint">この画面ではファイルを保存できませんでした。下の内容をコピーして、拡張子 .ics のファイルとして保存すると、カレンダーに取り込めます。</p>
+    <label for="ics-text" class="sr-only">.ics の内容</label>
+    <textarea id="ics-text" readonly rows="8"></textarea>
+    <p id="ics-copy-status" class="hint" role="status" aria-live="polite"></p>
+    <div class="card-actions">
+      <button type="button" id="ics-copy" class="btn btn-primary">コピー</button>
+      <button type="button" id="ics-close" class="btn btn-secondary">閉じる</button>
+    </div>
+  </dialog>
+
   <script src="config.js"></script>
+  <script src="calc.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

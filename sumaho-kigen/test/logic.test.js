@@ -160,7 +160,7 @@ test('findVersion: 範囲が重なるときは effective_from が新しい方', 
 test('buildProgramReminders: to_month（purchase_month_as_1）→ その月の末日、版で月数が変わる', () => {
   // 旧版: 2026-03-04 購入、23カ月目 = 2028-01
   assert.deepStrictEqual(L.buildProgramReminders(KAEDOKI, '2026-03-04'), [{
-    type: 'return', label: 'テスト返却プログラムの期限', due_date: '2028-01-31', notify_offsets: [30, 7, 0]
+    type: 'return', label: 'テスト返却プログラム：お得に返却できる期限（郵送は申込の翌月末必着）', due_date: '2028-01-31', notify_offsets: [30, 7, 0]
   }]);
   // 新版: 2026-03-05 購入、22カ月目 = 2027-12
   assert.deepStrictEqual(L.buildProgramReminders(KAEDOKI, '2026-03-05')[0].due_date, '2027-12-31');
@@ -175,7 +175,7 @@ test('buildProgramReminders: 期限がうるう年の2月末', () => {
 
 test('buildProgramReminders: from_month（next_month_as_1）→ その月の1日、年またぎ', () => {
   assert.deepStrictEqual(L.buildProgramReminders(FROM13, '2026-12-31'), [{
-    type: 'return_start', label: 'テスト13カ月プログラム（ここから得に返却できます）',
+    type: 'return_start', label: 'テスト13カ月プログラム：返却できる時期',
     due_date: '2028-01-01', notify_offsets: [0]
   }]);
 });
@@ -193,14 +193,40 @@ test('buildProgramReminders: 版がなければ空配列', () => {
   assert.deepStrictEqual(L.buildProgramReminders(KAEDOKI, '2020-01-01'), []);
 });
 
+test('buildProgramReminders: 郵送の必着条件は return のときだけ、arrival で文言が変わる', () => {
+  const mk = (arrival, windows) => ({
+    code: 'x', carrier: 'c', name: 'P',
+    versions: [{ version: 'v', effective_from: '2020-01-01', effective_to: null, anchor: 'purchase_month_as_1',
+      windows, shipping: { arrival } }]
+  });
+  const both = [{ label: '開始', from_month: 13, to_month: null }, { label: '期限', from_month: null, to_month: 23 }];
+  assert.deepStrictEqual(L.buildProgramReminders(mk('next_month_15', both), '2026-01-10').map((r) => r.label),
+    ['P：開始', 'P：期限（郵送は申込の翌月15日必着）']);
+  assert.deepStrictEqual(L.buildProgramReminders(mk('next_month_end', both), '2026-01-10').map((r) => r.label),
+    ['P：開始', 'P：期限（郵送は申込の翌月末必着）']);
+  assert.deepStrictEqual(L.buildProgramReminders(mk('unknown', both), '2026-01-10').map((r) => r.label),
+    ['P：開始', 'P：期限']);
+  const noShipping = mk('x', both);
+  delete noShipping.versions[0].shipping;
+  assert.strictEqual(L.buildProgramReminders(noShipping, '2026-01-10')[1].label, 'P：期限');
+});
+
+test('buildProgramReminders: from_month と to_month の両方があれば to_month を優先して return', () => {
+  const p = { code: 'x', carrier: 'c', name: 'P', versions: [{ version: 'v', effective_from: '2020-01-01', effective_to: null,
+    anchor: 'next_month_as_1', windows: [{ label: '窓', from_month: 13, to_month: 24 }], shipping: { arrival: 'unknown' } }] };
+  assert.deepStrictEqual(L.buildProgramReminders(p, '2026-12-31'), [{
+    type: 'return', label: 'P：窓', due_date: '2028-12-31', notify_offsets: [30, 7, 0]
+  }]);
+});
+
 // ---------- そのほかの reminder ----------
 
 test('buildOptionReminder / buildDiscountReminder / buildCustomReminder', () => {
   assert.deepStrictEqual(L.buildOptionReminder({ name: '動画見放題', freeUntil: '2026-12-31' }), {
-    type: 'option_cancel', label: '動画見放題', due_date: '2026-12-31', notify_offsets: [3, 0]
+    type: 'option_cancel', label: '「動画見放題」の無料期間の終了日', due_date: '2026-12-31', notify_offsets: [3, 0]
   });
   assert.deepStrictEqual(L.buildDiscountReminder({ name: '家族割', endYm: '2027-03' }), {
-    type: 'discount_end', label: '家族割', due_date: '2027-03-01', notify_offsets: [30, 0]
+    type: 'discount_end', label: '「家族割」の割引の終了月', due_date: '2027-03-01', notify_offsets: [30, 0]
   });
   assert.deepStrictEqual(L.buildCustomReminder({ label: '体験の解約', dueDate: '2027-01-15' }), {
     type: 'custom', label: '体験の解約', due_date: '2027-01-15', notify_offsets: [3, 0]
@@ -266,14 +292,14 @@ test('selectDueToday: 複数を期限の近い順に返す。不正なデータ�
 test('formatDigest: 1通にまとめ、最後に案内と免責を添える', () => {
   const items = [
     { reminder: rem('a', '2026-12-09', [0], { label: 'テスト返却プログラムの期限' }), offset: 0 },
-    { reminder: rem('b', '2027-01-08', [30], { label: '動画見放題', type: 'option_cancel' }), offset: 30 }
+    { reminder: rem('b', '2027-01-08', [30], { label: '「動画見放題」の無料期間の終了日', type: 'option_cancel' }), offset: 30 }
   ];
   const s = ctx.formatDigest(items, '2026-12-09');
   assert.strictEqual(typeof s, 'string');
   assert.match(s, /2026\/12\/9\(水\)/);
   assert.match(s, /テスト返却プログラムの期限/);
   assert.match(s, /今日が期限です/);
-  assert.match(s, /動画見放題（オプションの解約）/);
+  assert.match(s, /■「動画見放題」の無料期間の終了日/);
   assert.match(s, /あと30日/);
   assert.ok(s.indexOf('テスト返却') < s.indexOf('動画見放題'));
   const lines = s.trim().split('\n');
@@ -282,7 +308,7 @@ test('formatDigest: 1通にまとめ、最後に案内と免責を添える', ()
 });
 
 test('formatDigest: return_start の当日は「今日から」', () => {
-  const s = ctx.formatDigest([{ reminder: rem('a', '2027-12-01', [0], { type: 'return_start', label: 'X（ここから得に返却できます）' }), offset: 0 }], '2027-12-01');
+  const s = ctx.formatDigest([{ reminder: rem('a', '2027-12-01', [0], { type: 'return_start', label: 'X：返却できる時期' }), offset: 0 }], '2027-12-01');
   assert.match(s, /今日からお得に返却できます/);
 });
 

@@ -120,26 +120,38 @@ function findVersion(program, purchaseDate) {
   return best;
 }
 
-/** 端末プログラムの reminder（id なし）を作る。版が見つからなければ空配列 */
+var LOGIC_SHIPPING_NOTES = {
+  next_month_end: '（郵送は申込の翌月末必着）',
+  next_month_15: '（郵送は申込の翌月15日必着）'
+};
+
+/**
+ * 端末プログラムの reminder（id なし）を作る。版が見つからなければ空配列。
+ * to_month があるウィンドウは type: return（from_month もあれば to_month を優先）。
+ * from_month だけのウィンドウは type: return_start。
+ * label は「{program.name}：{window.label}」。return のときだけ郵送の必着条件を末尾に付ける。
+ */
 function buildProgramReminders(program, purchaseDate) {
   var version = findVersion(program, purchaseDate);
   if (!version) return [];
   var purchaseYm = purchaseDate.slice(0, 7);
+  var arrival = version.shipping && version.shipping.arrival;
   var out = [];
   var windows = version.windows || [];
   for (var i = 0; i < windows.length; i++) {
     var w = windows[i];
+    var base = program.name + '：' + w.label;
     if (w.to_month != null) {
       out.push({
         type: 'return',
-        label: program.name + 'の期限',
+        label: base + (LOGIC_SHIPPING_NOTES[arrival] || ''),
         due_date: lastDayOfMonth(monthIndexToYm(purchaseYm, w.to_month, version.anchor)),
         notify_offsets: [30, 7, 0]
       });
     } else if (w.from_month != null) {
       out.push({
         type: 'return_start',
-        label: program.name + '（ここから得に返却できます）',
+        label: base,
         due_date: firstDayOfMonth(monthIndexToYm(purchaseYm, w.from_month, version.anchor)),
         notify_offsets: [0]
       });
@@ -149,11 +161,11 @@ function buildProgramReminders(program, purchaseDate) {
 }
 
 function buildOptionReminder(p) {
-  return { type: 'option_cancel', label: p.name, due_date: p.freeUntil, notify_offsets: [3, 0] };
+  return { type: 'option_cancel', label: '「' + p.name + '」の無料期間の終了日', due_date: p.freeUntil, notify_offsets: [3, 0] };
 }
 
 function buildDiscountReminder(p) {
-  return { type: 'discount_end', label: p.name, due_date: firstDayOfMonth(p.endYm), notify_offsets: [30, 0] };
+  return { type: 'discount_end', label: '「' + p.name + '」の割引の終了月', due_date: firstDayOfMonth(p.endYm), notify_offsets: [30, 0] };
 }
 
 function buildCustomReminder(p) {
@@ -197,16 +209,6 @@ function selectDueToday(reminders, todayStr, degraded) {
   return out;
 }
 
-function typeHeading_(type) {
-  switch (type) {
-    case 'return': return '端末の返却';
-    case 'return_start': return '端末の返却';
-    case 'option_cancel': return 'オプションの解約';
-    case 'discount_end': return '割引の終了';
-    default: return '';
-  }
-}
-
 function offsetText_(offset) {
   return offset === 0 ? '今日が期限です' : 'あと' + offset + '日';
 }
@@ -219,8 +221,7 @@ function formatDigest(items, todayStr) {
     var when = r.type === 'return_start' && it.offset === 0
       ? '今日からお得に返却できます'
       : offsetText_(it.offset);
-    var heading = typeHeading_(r.type);
-    lines.push('■' + r.label + (heading ? '（' + heading + '）' : ''));
+    lines.push('■' + r.label);
     lines.push('　' + formatJpDate(r.due_date) + '　' + when);
   });
   lines.push('');

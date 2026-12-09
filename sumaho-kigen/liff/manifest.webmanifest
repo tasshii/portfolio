@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "スマホ期限リマインダー",
+  "short_name": "期限リマインダー",
+  "description": "スマホの端末返却期限や無料オプションの解約日を LINE でお知らせします。",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#047a38",
+  "background_color": "#f5f6f7",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

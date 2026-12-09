@@ -306,6 +306,19 @@ input[type="radio"], input[type="checkbox"] { width: 22px; height: 22px; accent-
 .gcal-date { font-weight: 700; font-size: 0.9rem; }
 .boot-error { color: var(--danger); font-weight: 700; }
 
+/* ホーム画面に追加 */
+.hint-banner {
+  background: var(--primary-soft); border: 1px solid #9fd8b4; border-radius: var(--radius);
+  padding: 12px 14px; margin-bottom: 12px;
+}
+.hint-banner p { margin: 0; }
+.btn-ghost { background: transparent; color: var(--muted); border-color: var(--border); }
+.btn-ghost:hover { background: #eceef0; }
+.a2hs-help ol { padding-left: 1.4em; margin: 8px 0; }
+.a2hs-help li { margin-bottom: 4px; }
+.a2hs-help .hint { margin-top: 4px; }
+#a2hs-card:focus { outline: none; }
+
 /* フッター */
 .app-footer { max-width: 640px; margin: 0 auto; padding: 8px 16px 24px; color: var(--muted); font-size: 0.875rem; }
 

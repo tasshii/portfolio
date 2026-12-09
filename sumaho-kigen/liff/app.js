@@ -378,6 +378,7 @@
       if (mode === 'demo') $('mode-badge').title = 'データはこの端末にだけ保存され、LINE への通知は届きません';
       renderDisclaimer();
       $('boot-message').hidden = true;
+      registerSw();
       setupConsent();
       setupFriendGate();
       checkFriendship().then(function (isFriend) {
@@ -466,6 +467,7 @@
       setupDiag();
       setupSettings();
       setupIcsDialog();
+      setupA2hs();
       $('ics-all').addEventListener('click', function () { downloadIcs(sortedReminders(), 'sumaho-kigen-all.ics'); });
     }
     refresh();
@@ -875,7 +877,10 @@
 
   function afterAdded() {
     toast('登録しました');
-    refresh().then(function () { selectTab('list'); });
+    refresh().then(function () {
+      selectTab('list');
+      maybeShowA2hsHint();
+    });
   }
 
   /* ------------------------------------------------------------------
@@ -980,6 +985,8 @@
         if (!res || !res.data) return;
         state = { notifyEnabled: true, contracts: [], reminders: [] };
         localStorage.removeItem(CONSENT_KEY);
+        localStorage.removeItem(A2HS_HINT_KEY);
+        $('a2hs-hint').hidden = true;
         renderList();
         toast('すべてのデータを削除しました');
         if (mode === 'liff' && window.liff && liff.isInClient()) {
@@ -994,6 +1001,158 @@
 
   // テスト用に計算部分だけ公開する（画面の動作には使わない）
   window.SumahoKigen = { Ics: Ics };
+
+  /* ------------------------------------------------------------------
+   * ホーム画面に追加
+   * - LINE 内：liff.createShortcutOnHomeScreen（使えなければ手順を案内）
+   * - ブラウザ：Android Chrome は beforeinstallprompt、iOS Safari は共有メニューの手順を案内
+   * - ホーム画面から起動中（standalone）はボタンも案内も出さない
+   * ------------------------------------------------------------------ */
+  var A2HS_HINT_KEY = 'sumahoKigen.a2hsHint';
+  var deferredInstall = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredInstall = e;
+    if (started) renderA2hs();
+  });
+  window.addEventListener('appinstalled', function () {
+    deferredInstall = null;
+    if (started) renderA2hs();
+  });
+
+  function isStandalone() {
+    return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  }
+  function isIos() {
+    var ua = navigator.userAgent || '';
+    return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  }
+  function canLiffShortcut() {
+    try {
+      return isInLineClient() && typeof liff.isApiAvailable === 'function' && liff.isApiAvailable('createShortcutOnHomeScreen');
+    } catch (e) { return false; }
+  }
+  function helpList(items, note) {
+    var box = el('div', {}, el('ol', {}, ...items.map(function (t) { return el('li', {}, t); })));
+    if (note) box.appendChild(el('p', { className: 'hint' }, note));
+    return box;
+  }
+
+  function renderA2hs() {
+    var btn = $('a2hs-btn');
+    var help = $('a2hs-help');
+    var openBrowser = $('a2hs-open-browser');
+    btn.hidden = true;
+    help.hidden = true;
+    openBrowser.hidden = true;
+    help.replaceChildren();
+    $('a2hs-desc').textContent = 'ホーム画面にアイコンを置くと、次から1回のタップで開けます。';
+
+    if (isInLineClient()) {
+      if (canLiffShortcut()) {
+        btn.hidden = false;
+        return;
+      }
+      help.appendChild(helpList([
+        'LINE の画面右上のメニュー（…）を開く',
+        '「ホーム画面に追加」があれば、それを押す'
+      ], 'メニューに「ホーム画面に追加」がない場合は、下のボタンでブラウザで開き、ブラウザのメニューから追加してください（ブラウザから開くときは LINE へのログインが必要です）。'));
+      help.hidden = false;
+      openBrowser.hidden = false;
+      return;
+    }
+    if (isStandalone()) {
+      $('a2hs-desc').textContent = 'ホーム画面から開いています。追加の操作は必要ありません。';
+      return;
+    }
+    if (deferredInstall) {
+      btn.hidden = false;
+      return;
+    }
+    if (isIos()) {
+      help.appendChild(helpList([
+        'Safari の共有ボタン（四角から上向きの矢印）を押す',
+        'メニューの中から「ホーム画面に追加」を選ぶ',
+        '右上の「追加」を押す'
+      ], '共有ボタンは、iPhone では画面の下、iPad では画面の上にあります。Safari 以外のブラウザでは表示されない場合があります。'));
+    } else {
+      help.appendChild(helpList([
+        'ブラウザのメニュー（︙ など）を開く',
+        '「ホーム画面に追加」または「アプリをインストール」を選ぶ'
+      ]));
+    }
+    help.hidden = false;
+  }
+
+  function runA2hs() {
+    if (canLiffShortcut()) {
+      var url = 'https://liff.line.me/' + cfg.LIFF_ID;
+      Promise.resolve()
+        .then(function () { return liff.createShortcutOnHomeScreen({ url: url }); })
+        .catch(function (e) {
+          console.warn('ショートカットを作れませんでした。', e);
+          toast('この端末ではショートカットを作れませんでした。下の手順をお試しください。', true);
+          showManualInLine();
+        });
+      return;
+    }
+    if (deferredInstall) {
+      var ev = deferredInstall;
+      deferredInstall = null;
+      ev.prompt();
+      Promise.resolve(ev.userChoice).then(function (choice) {
+        if (choice && choice.outcome === 'accepted') toast('ホーム画面に追加しました');
+        renderA2hs();
+      });
+    }
+  }
+  function showManualInLine() {
+    $('a2hs-btn').hidden = true;
+    var help = $('a2hs-help');
+    help.replaceChildren(helpList([
+      'LINE の画面右上のメニュー（…）を開く',
+      '「ホーム画面に追加」があれば、それを押す'
+    ], 'ない場合は、下のボタンでブラウザで開き、ブラウザのメニューから追加してください。'));
+    help.hidden = false;
+    $('a2hs-open-browser').hidden = false;
+  }
+
+  function setupA2hs() {
+    $('a2hs-btn').addEventListener('click', runA2hs);
+    $('a2hs-open-browser').addEventListener('click', function () {
+      var url = location.href.split('#')[0];
+      if (window.liff && mode === 'liff') liff.openWindow({ url: url, external: true });
+      else window.open(url, '_blank', 'noopener');
+    });
+    $('a2hs-hint-close').addEventListener('click', function () {
+      localStorage.setItem(A2HS_HINT_KEY, 'dismissed');
+      $('a2hs-hint').hidden = true;
+    });
+    $('a2hs-hint-go').addEventListener('click', function () {
+      localStorage.setItem(A2HS_HINT_KEY, 'dismissed');
+      $('a2hs-hint').hidden = true;
+      selectTab('settings');
+      $('a2hs-card').focus();
+      $('a2hs-card').scrollIntoView({ block: 'start' });
+    });
+    renderA2hs();
+  }
+
+  // 最初に期限を登録できたときに1回だけ出す（出した時点で記録し、二度と出さない）
+  function maybeShowA2hsHint() {
+    if (isStandalone()) return;
+    if (localStorage.getItem(A2HS_HINT_KEY)) return;
+    localStorage.setItem(A2HS_HINT_KEY, 'shown');
+    $('a2hs-hint').hidden = false;
+  }
+
+  // Service Worker（fetch はそのままネットワークへ。キャッシュしない）。LINE 内では登録しない。
+  function registerSw() {
+    if (!('serviceWorker' in navigator) || isInLineClient()) return;
+    navigator.serviceWorker.register('sw.js').catch(function (e) {
+      console.warn('Service Worker を登録できませんでした。', e);
+    });
+  }
 
   boot();
 })();

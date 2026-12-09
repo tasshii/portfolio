@@ -19,7 +19,7 @@ sumaho-kigen/
     setup.js             … 初期化（シート作成・トリガー登録）
   liff/                  … LIFF の画面（GitHub Pages で公開する静的ファイル）
     index.html, app.js, style.css, config.js, privacy.html, terms.html
-  test/                  … Node のテスト（`node --test sumaho-kigen/test/`）
+  test/                  … Node のテスト（`node --test 'sumaho-kigen/test/*.test.js'`）
   docs/SETUP.md          … 利用者（作者）向けの登録・デプロイ手順
 ```
 リポジトリは GitHub Pages で公開済み（ルートに `.nojekyll`）。そのため LIFF の URL は
@@ -77,11 +77,12 @@ sumaho-kigen/
 - `monthIndexToYm(purchaseYm, n, anchor)` → `YYYY-MM`
 - `findVersion(program, purchaseDate)` → 加入日（`YYYY-MM-DD`）に当てはまる version、なければ null
 - `buildProgramReminders(program, purchaseDate)` → reminder の配列（id は付けない）
-  - `to_month` があるウィンドウ：`due_date` = その月の末日、`type: "return"`、label「◯◯の期限」、`notify_offsets: [30, 7, 0]`
-  - `from_month` だけのウィンドウ：`due_date` = その月の1日、`type: "return_start"`、label「◯◯（ここから得に返却できます）」、`notify_offsets: [0]`
+  - `to_month` があるウィンドウ：`due_date` = その月の末日、`type: "return"`、label「{program.name}：{window.label}」＋郵送条件（next_month_end→「（郵送は申込の翌月末必着）」、next_month_15→「（郵送は申込の翌月15日必着）」）、`notify_offsets: [30, 7, 0]`
+  - `from_month` だけのウィンドウ：`due_date` = その月の1日、`type: "return_start"`、label「{program.name}：{window.label}」、`notify_offsets: [0]`
   - 版が見つからない場合は空配列を返す。呼び出し側（UI）が日付の手入力に切り替える
 - `buildOptionReminder({name, freeUntil})` → `type: "option_cancel"`、`due_date = freeUntil`、`notify_offsets: [3, 0]`
 - `buildDiscountReminder({name, endYm})` → `type: "discount_end"`、`due_date` = 終了月の1日、`notify_offsets: [30, 0]`
+- option の label は `「{name}」の無料期間の終了日`、discount は `「{name}」の割引の終了月`
 - `buildCustomReminder({label, dueDate})` → `type: "custom"`、`notify_offsets: [3, 0]`
 - `selectDueToday(reminders, todayStr, degraded)` → 今日通知すべきものを `[{reminder, offset}]` で返す
   - 条件：`daysBetween(today, due_date) ∈ notify_offsets`、`status === "active"`、`sent_log` にその offset がまだない
@@ -124,7 +125,8 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
 - doPost の body に `events` があれば Webhook として扱う。
 - GAS では `X-Line-Signature` ヘッダーを読めないため、署名検証はできない。代わりに次のように対策する：
   - `unfollow`：プロフィール API（`GET /v2/bot/profile/{userId}`）が 404 を返すことを確認してから、そのユーザーのデータを削除する（偽の unfollow イベントで他人のデータを消されないため）
-  - `follow`：users に upsert し、reply で「ようこそ」と LIFF リンクを返す
+  - `follow`：users は作らない（同意前に userId を保存しないため。作成は最初の API 呼び出し時）。reply で「ようこそ」と LIFF リンクを返すだけ
+  - 偽 Webhook 対策：1リクエスト最大10イベント、webhookEventId で重複除去、Webhook 経由の UrlFetch は1分60回まで
   - `message`（テキスト「一覧」）：reply で期限一覧を返す（Reply は通数に数えない）。それ以外のテキストには、使い方を reply で返す
 - replyToken は偽物だと LINE 側で失敗するので、それで実害はない
 

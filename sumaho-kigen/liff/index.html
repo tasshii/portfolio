@@ -24,6 +24,16 @@
   <main id="main" tabindex="-1">
     <p id="boot-message" class="boot">読み込み中…</p>
 
+    <!-- 0. 友だち追加のお願い（LIFF モードで友だちでないとき） -->
+    <section id="friend-gate" class="card" aria-labelledby="friend-gate-title" hidden>
+      <h2 id="friend-gate-title" tabindex="-1">友だち追加のお願い</h2>
+      <p>通知を受け取るには、公式アカウントの友だち追加が必要です。</p>
+      <p class="hint">友だち追加すると、期限が近づいたときに LINE でお知らせが届きます。ブロックすると、登録したデータは削除されます。</p>
+      <button type="button" id="friend-add" class="btn btn-primary btn-block">公式アカウントを友だち追加する</button>
+      <p id="friend-add-missing" class="notice notice-warn" hidden>トーク画面から公式アカウントを友だち追加してください。</p>
+      <button type="button" id="friend-recheck" class="btn btn-secondary btn-block">追加したので続ける</button>
+    </section>
+
     <!-- 1. 初回の同意 -->
     <section id="consent" class="card" aria-labelledby="consent-title" hidden>
       <h2 id="consent-title">はじめに</h2>

@@ -140,7 +140,9 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
 - 毎日：last_active_at が 365日以上前のユーザーのデータを削除する。
 
 ## LIFF 画面（liff/）
-- `config.js`：`window.APP_CONFIG = {LIFF_ID: "", GAS_URL: "", PLANS_URL: "../data/plans.json"}`
+- `config.js`：`window.APP_CONFIG = {LIFF_ID: "", GAS_URL: "", PLANS_URL: "../data/plans.json", LINE_ADD_FRIEND_URL: ""}`
+- `calc.js`：期限計算（logic.js と同じ規則）。ブラウザでは `window.Calc`、Node では `module.exports`
+- 友だち確認：LIFF の初期化後に `liff.getFriendship()` を呼び、友だちでなければ登録画面の代わりに「通知を受け取るには、公式アカウントの友だち追加が必要です」と追加ボタン（`LINE_ADD_FRIEND_URL` を `liff.openWindow` で開く）を出す。API が `NOT_FRIEND` を返したときも同じ案内を出す
 - 画面（1ページの SPA、タブかセクションで切り替え）：
   1. 初回の同意（利用規約・プライバシーポリシーへのリンクとチェックボックス。同意済みかどうかは localStorage に保存）
   2. 一覧：期限の近い順。「要確認」バッジ、.ics ダウンロード（全件 / 1件ずつ）、削除
@@ -148,6 +150,7 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
   4. 割高診断：月額料金の帯とデータ使用量の帯を選ぶ → plans.json の mvno_bands と比べて、節約できる額の目安を出す。「PR」表記と根拠（データの日付・計算方法）を示す。affiliate_links は url があるものだけ表示する。サーバーへの送信・保存はしない
   5. 設定：通知の ON/OFF、全データ削除（確認ダイアログあり）
 - 期限の計算結果はサーバーから返ってきたものを表示する。プレビュー用の計算は、plans.json を使って画面側でも簡易に行ってよい。
-- LIFF の外（通常のブラウザ）で開いた場合や、`LIFF_ID` が空の場合は「デモモード」にする。API を呼ばず、データは localStorage に保存して動かす（作者が動作を確認するため）。
+- `LIFF_ID` が空の場合、または URL に `?demo=1` がある場合は「デモモード」にする。API を呼ばず、友だち確認もせず、データは localStorage に保存して動かす（作者が動作を確認するため）。
+- `LIFF_ID` があれば、通常のブラウザでも LIFF として動かす（未ログインなら `liff.login()`）。`liff.init` に失敗したら「読み込みに失敗しました。LINE を再起動してください」と表示し、デモモードにはしない。
 - スマホ優先のレスポンシブ。外部ライブラリは LIFF SDK（`https://static.line-scdn.net/liff/edge/2/sdk.js`）だけ。
 - 免責文「情報は◯年◯月時点。必ず公式サイトで確認を」を常に表示する。

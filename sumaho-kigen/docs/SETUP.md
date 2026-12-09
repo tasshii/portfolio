@@ -23,9 +23,10 @@
 | LIFF ID | `liff/config.js` の `LIFF_ID` | |
 | LIFF URL（`https://liff.line.me/<LIFF ID>`） | GAS の `LIFF_URL` | |
 | GAS ウェブアプリの URL | LINE の Webhook URL、`liff/config.js` の `GAS_URL` | |
+| 公式アカウントの友だち追加 URL（`https://line.me/R/ti/p/@xxxx`） | `liff/config.js` の `LINE_ADD_FRIEND_URL` | |
 | 自分の LINE userId | GAS の `ADMIN_USER_ID` | |
 
-> **トークンや ID を GitHub に push しないこと。** `liff/config.js` に書くのは LIFF ID と GAS の URL だけです（どちらも公開されても問題ない値です）。チャネルアクセストークンは GAS のスクリプトプロパティにだけ保存します。
+> **トークンや ID を GitHub に push しないこと。** `liff/config.js` に書くのは LIFF ID、GAS の URL、友だち追加 URL だけです（どれも公開されても問題ない値です）。チャネルアクセストークンは GAS のスクリプトプロパティにだけ保存します。
 
 ---
 
@@ -71,6 +72,15 @@ LINE Official Account Manager の「設定」→「応答設定」で、次の�
 
 同じ「Messaging API設定」タブに **QR コード** があります。後で友だち追加に使います。
 
+### 1-5. 友だち追加 URL を控える
+
+LIFF は、友だち追加していない人には登録画面の代わりに「友だち追加のお願い」を表示し、そのボタンでこの URL を開きます。
+
+1. 同じ「Messaging API設定」タブの「ボット基本ID」（`@` で始まる ID。例 `@123abcde`）を確認する。
+2. 友だち追加 URL は `https://line.me/R/ti/p/<ボット基本ID>`（例 `https://line.me/R/ti/p/@123abcde`）です（→ `LINE_ADD_FRIEND_URL`）。
+   - LINE Official Account Manager の「友だち追加ガイド」→「URLを作成」に表示される URL でも構いません。
+3. スマホのブラウザでこの URL を開き、公式アカウントの友だち追加画面が出ることを確かめる。
+
 ---
 
 ## 2. LINE ログインチャネルと LIFF アプリ
@@ -92,7 +102,7 @@ LIFF アプリは Messaging API チャネルには追加できないため、**L
 
 ### 2-2. Messaging API チャネル（公式アカウント）とリンクする
 
-LIFF を開いたときに公式アカウントの友だち追加を促せるようにします。
+LIFF を開いたときに公式アカウントの友だち追加を促せるようにします。LIFF の画面は `liff.getFriendship()` で友だちかどうかを確かめるので、**このリンクは必須**です。
 
 1. LINE ログインチャネルの「チャネル基本設定」タブで「リンクされたLINE公式アカウント」の「編集」を押す。
 2. 手順 1 で作った公式アカウントを選んで「更新」する。
@@ -107,7 +117,7 @@ LIFF を開いたときに公式アカウントの友だち追加を促せるよ
 | LIFFアプリ名 | サービス名 |
 | サイズ | **Full** |
 | エンドポイントURL | `https://<GitHubユーザー名>.github.io/portfolio/sumaho-kigen/liff/`（最後の `/` を忘れずに） |
-| Scope | **openid** だけにチェック（profile・chat_message.write は不要） |
+| Scope | **openid** と **profile** にチェック（`liff.getFriendship()` に profile が必要。表示名などは取得しません。chat_message.write は不要） |
 | 友だち追加オプション | **On (normal)**（LIFF を開いたとき、公式アカウントの友だち追加を表示する） |
 | Scan QR など | オフのまま |
 
@@ -220,7 +230,8 @@ LINE の検証は「200 が返ること」を確認するため、**検証が失
 window.APP_CONFIG = {
   LIFF_ID: "1234567890-AbCdEfGh",                                  // 2-3 の LIFF ID
   GAS_URL: "https://script.google.com/macros/s/xxxxxxxx/exec",     // 3-5 の URL
-  PLANS_URL: "../data/plans.json"
+  PLANS_URL: "../data/plans.json",
+  LINE_ADD_FRIEND_URL: "https://line.me/R/ti/p/@123abcde"          // 1-5 の URL
 };
 ```
 
@@ -233,7 +244,9 @@ git push
 ```
 
 3. 1〜2分待ってから、パソコンのブラウザで `https://<GitHubユーザー名>.github.io/portfolio/sumaho-kigen/liff/` を開く。
-   - 通常のブラウザでは **デモモード** で開きます（LIFF の外なので API は呼ばれません）。画面が表示されれば公開は成功です。
+   - `LIFF_ID` を設定した後は、通常のブラウザで開いても **デモモードにはなりません**。LINE ログインの画面に移り、ログインすると本番の API を使います（友だちでなければ「友だち追加のお願い」が出ます）。
+   - 本番のデータに触れずに画面だけ確かめたいときは、URL の最後に **`?demo=1`** を付けて開く（`.../sumaho-kigen/liff/?demo=1`）。右上に「デモモード」と出て、API は呼ばれず、データはそのブラウザの中にだけ保存されます。画面が表示されれば公開は成功です。
+   - LINE 内で「読み込みに失敗しました。LINE を再起動してください」と出るときは、`LIFF_ID` とエンドポイント URL を確認する（8 のトラブルシューティング）。
    - `https://<GitHubユーザー名>.github.io/portfolio/sumaho-kigen/data/plans.json` も開けることを確認する。
 4. 更新が反映されないときは、GitHub のリポジトリの「Actions」タブで Pages のデプロイが終わっているか確認し、ブラウザで再読み込み（スーパーリロード）する。
 
@@ -244,12 +257,13 @@ git push
 スマホの LINE で、次を上から順に確かめます。
 
 - [ ] **友だち追加 → ようこそ**：1-4 の QR コードで公式アカウントを友だち追加すると、「ようこそ」と LIFF のリンクが届く
+- [ ] **友だちでないときの案内**：友だち追加していない別のアカウント（またはブロック中の状態）で LIFF を開くと、「友だち追加のお願い」とボタンが出る。ボタンで友だち追加 → 「追加したので続ける」で同意画面に進む
 - [ ] **LIFF で登録**：リンクを開く → 同意画面 → 「追加」でキャリア・プログラム・購入日を入れ、プレビューを確認して登録できる
 - [ ] スプレッドシートの `users` / `contracts` / `reminders` に行が増えている
 - [ ] 無料オプション・割引終了・自由入力も1件ずつ登録できる
 - [ ] **「一覧」送信**：トークで「一覧」と送ると、期限の一覧が返ってくる。ほかの文字を送ると使い方が返ってくる
 - [ ] **通知テスト**：自由入力で「今日」の日付の期限を登録する → GAS エディタで `notify` を開き、関数 **`dailyNotify`** を選んで「▶ 実行」→ LINE に通知が1通届く。`send_log` の今月の count が増え、`reminders` の `sent_log` に記録される。もう一度実行しても同じ通知は届かない
-- [ ] .ics のダウンロードでカレンダーに登録できる
+- [ ] LINE 内で「カレンダーに追加」を押すと、Google カレンダーのリンクと .ics のコピー画面が出る（パソコンのブラウザで `?demo=1` を付けて開くと .ics がダウンロードされる）
 - [ ] 設定で通知を OFF にすると、`users` の `notify_enabled` が変わる
 - [ ] **ブロック → データ削除**：公式アカウントをブロックすると、`users` / `contracts` / `reminders` から自分の行が消える（ブロックを解除して友だち追加し直すと、また「ようこそ」が届く）
 - [ ] 設定の「全データ削除」で自分のデータが消える

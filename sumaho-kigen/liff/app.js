@@ -165,6 +165,7 @@
     NO_PROGRAM: 'プログラムが見つかりませんでした。画面を開き直してください。',
     NO_VERSION: 'この購入日に当てはまるプログラムの条件が見つかりませんでした。日付を手入力してください。',
     LIMIT_EXCEEDED: '登録できるのは100件までです。',
+    NOT_FRIEND: '通知を受け取るには、公式アカウントの友だち追加が必要です。',
     NETWORK: '通信に失敗しました。電波の良い場所でもう一度お試しください。',
     SERVER_ERROR: 'サーバーでエラーが起きました。時間をおいてもう一度お試しください。'
   };
@@ -197,6 +198,10 @@
         var err = (res && res.error) || 'SERVER_ERROR';
         if (err === 'INVALID_TOKEN' && mode === 'liff') {
           relogin();
+          return { error: err };
+        }
+        if (err === 'NOT_FRIEND') {
+          showFriendGate();
           return { error: err };
         }
         if (!(err === 'NO_VERSION' && action === 'addContract')) toast(ERROR_TEXT[err] || 'エラーが発生しました。もう一度お試しください。', true);
@@ -301,8 +306,11 @@
   }
 
   // デモモードは LIFF_ID が空のときだけ。設定済みで初期化に失敗したらエラー表示にする（reject）。
+  function forcedDemo() {
+    try { return new URLSearchParams(location.search).get('demo') === '1'; } catch (e) { return false; }
+  }
   function detectMode() {
-    if (!cfg.LIFF_ID) return Promise.resolve('demo');
+    if (!cfg.LIFF_ID || forcedDemo()) return Promise.resolve('demo');
     if (!cfg.GAS_URL) return Promise.reject(new Error('GAS_URL が空です'));
     return loadScript(LIFF_SDK_URL)
       .then(function () { return liff.init({ liffId: cfg.LIFF_ID }); })
@@ -371,11 +379,55 @@
       renderDisclaimer();
       $('boot-message').hidden = true;
       setupConsent();
-      if (hasConsent()) startApp();
-      else showConsent();
+      setupFriendGate();
+      checkFriendship().then(function (isFriend) {
+        if (!isFriend) { showFriendGate(); return; }
+        if (hasConsent()) startApp();
+        else showConsent();
+      });
     }, function (e) {
       console.warn('LIFF の初期化に失敗しました。', e);
       showFatal();
+    });
+  }
+
+  /* ------------------------------------------------------------------
+   * 友だち登録の確認（デモモードでは飛ばす）
+   * 友だちでないと通知もブロック時の削除も扱えないので、登録の前に友だち追加をお願いする。
+   * ------------------------------------------------------------------ */
+  function checkFriendship() {
+    if (mode !== 'liff') return Promise.resolve(true);
+    return Promise.resolve()
+      .then(function () { return liff.getFriendship(); })
+      .then(function (r) { return !!(r && r.friendFlag); })
+      .catch(function (e) {
+        // 確認できないときは先に進む（サーバーが NOT_FRIEND を返せば案内を出す）
+        console.warn('友だち状態を確認できませんでした。', e);
+        return true;
+      });
+  }
+  function showFriendGate() {
+    $('consent').hidden = true;
+    $('app').hidden = true;
+    $('friend-gate').hidden = false;
+    $('friend-gate-title').focus();
+  }
+  function setupFriendGate() {
+    var url = cfg.LINE_ADD_FRIEND_URL ? safeHttpUrl(cfg.LINE_ADD_FRIEND_URL) : null;
+    $('friend-add').hidden = !url;
+    $('friend-add-missing').hidden = !!url;
+    $('friend-add').addEventListener('click', function () {
+      if (!url) return;
+      if (window.liff && mode === 'liff') liff.openWindow({ url: url, external: !liff.isInClient() });
+      else window.open(url, '_blank', 'noopener');
+    });
+    $('friend-recheck').addEventListener('click', function () {
+      checkFriendship().then(function (isFriend) {
+        if (!isFriend) { toast('まだ友だち追加が確認できません。追加してから、もう一度お試しください。', true); return; }
+        $('friend-gate').hidden = true;
+        if (hasConsent()) startApp();
+        else showConsent();
+      });
     });
   }
 

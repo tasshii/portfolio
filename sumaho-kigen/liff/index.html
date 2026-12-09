@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex">
+  <title>スマホ期限リマインダー</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">本文へ移動</a>
+
+  <header class="app-header">
+    <div class="header-row">
+      <h1 class="app-title">スマホ期限リマインダー</h1>
+      <span id="mode-badge" class="badge badge-demo" hidden>デモモード</span>
+    </div>
+    <p id="disclaimer" class="disclaimer">情報は掲載時点のものです。必ず公式サイトで確認してください。</p>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <main id="main" tabindex="-1">
+    <p id="boot-message" class="boot">読み込み中…</p>
+
+    <!-- 1. 初回の同意 -->
+    <section id="consent" class="card" aria-labelledby="consent-title" hidden>
+      <h2 id="consent-title">はじめに</h2>
+      <p>キャリアの端末返却期限や、無料オプションの解約日などを登録しておくと、期限の前に LINE でお知らせします。</p>
+      <ul class="plain-list">
+        <li>保存するのは LINE の userId と、あなたが登録した期限の情報だけです。氏名や電話番号は取得しません。</li>
+        <li>期限の計算は目安です。必ず各社の公式サイトで確認してください。</li>
+        <li>割高診断には広告（PR）を含みます。</li>
+      </ul>
+      <p class="links-inline">
+        <a href="terms.html">利用規約</a>
+        <a href="privacy.html">プライバシーポリシー</a>
+      </p>
+      <form id="consent-form" novalidate>
+        <div class="check-row">
+          <input type="checkbox" id="consent-check" required>
+          <label for="consent-check">利用規約とプライバシーポリシーに同意します</label>
+        </div>
+        <button type="submit" id="consent-submit" class="btn btn-primary btn-block" disabled>同意してはじめる</button>
+      </form>
+    </section>
+
+    <div id="app" hidden>
+      <nav class="tabs" role="tablist" aria-label="メニュー">
+        <button type="button" role="tab" id="tab-btn-list" aria-controls="tab-list" aria-selected="true">一覧</button>
+        <button type="button" role="tab" id="tab-btn-add" aria-controls="tab-add" aria-selected="false" tabindex="-1">追加</button>
+        <button type="button" role="tab" id="tab-btn-diag" aria-controls="tab-diag" aria-selected="false" tabindex="-1">割高診断</button>
+        <button type="button" role="tab" id="tab-btn-settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">設定</button>
+      </nav>
+
+      <!-- 2. 一覧 -->
+      <section id="tab-list" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-list" tabindex="0">
+        <div class="section-head">
+          <h2>期限の一覧</h2>
+          <button type="button" id="ics-all" class="btn btn-secondary btn-small">すべてカレンダーに追加（.ics）</button>
+        </div>
+        <p id="list-empty" class="empty" hidden>まだ登録がありません。「追加」から登録してください。</p>
+        <ul id="reminder-list" class="reminder-list"></ul>
+
+        <div id="contracts-block" hidden>
+          <h3>登録した端末プログラム</h3>
+          <p class="hint">プログラムを削除すると、そのプログラムから作った期限もまとめて消えます。</p>
+          <ul id="contract-list" class="contract-list"></ul>
+        </div>
+      </section>
+
+      <!-- 3. 追加 -->
+      <section id="tab-add" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-add" tabindex="0" hidden>
+        <h2>期限を追加</h2>
+        <fieldset class="kind-picker">
+          <legend>何を登録しますか</legend>
+          <div class="kind-options">
+            <label class="kind-option"><input type="radio" name="kind" value="program" checked><span>端末の返却</span></label>
+            <label class="kind-option"><input type="radio" name="kind" value="option"><span>無料オプション</span></label>
+            <label class="kind-option"><input type="radio" name="kind" value="discount"><span>割引の終了</span></label>
+            <label class="kind-option"><input type="radio" name="kind" value="custom"><span>自由に入力</span></label>
+          </div>
+        </fieldset>
+
+        <!-- 端末プログラム -->
+        <form id="form-program" class="card add-form" data-kind="program" novalidate>
+          <h3>端末返却プログラム</h3>
+          <div class="field">
+            <label for="p-carrier">キャリア</label>
+            <select id="p-carrier" required></select>
+          </div>
+          <div class="field">
+            <label for="p-program">プログラム</label>
+            <select id="p-program" required></select>
+          </div>
+          <div class="field">
+            <label for="p-date">購入日（プログラムの加入日）</label>
+            <input type="date" id="p-date" required>
+          </div>
+          <div id="p-preview" class="preview" aria-live="polite"></div>
+          <button type="submit" id="p-submit" class="btn btn-primary btn-block" disabled>この内容で登録</button>
+        </form>
+
+        <!-- 無料オプション -->
+        <form id="form-option" class="card add-form" data-kind="option" novalidate hidden>
+          <h3>無料オプション・無料体験</h3>
+          <div class="field">
+            <label for="o-name">名前</label>
+            <input type="text" id="o-name" maxlength="50" required placeholder="例：〇〇パス（初月無料）" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="o-start">加入日</label>
+            <input type="date" id="o-start">
+            <p class="hint">下の補助ボタンで終了日を計算するときに使います。</p>
+          </div>
+          <div class="helper-row">
+            <button type="button" id="o-first-month" class="btn btn-secondary btn-small">初月無料（加入月の月末）</button>
+          </div>
+          <div class="helper-row">
+            <label for="o-days" class="inline-label">無料の日数</label>
+            <input type="number" id="o-days" min="1" max="366" inputmode="numeric" class="input-short" value="31">
+            <button type="button" id="o-days-apply" class="btn btn-secondary btn-small">日間無料で計算</button>
+          </div>
+          <p class="hint">「○日間無料」は加入日を1日目として数えます。サービスによって数え方が違うので、公式の案内も確認してください。</p>
+          <div class="field">
+            <label for="o-until">無料期間の終了日</label>
+            <input type="date" id="o-until" required>
+          </div>
+          <p class="hint">終了日の3日前と当日にお知らせします。</p>
+          <button type="submit" class="btn btn-primary btn-block">登録</button>
+        </form>
+
+        <!-- 割引終了 -->
+        <form id="form-discount" class="card add-form" data-kind="discount" novalidate hidden>
+          <h3>割引の終了</h3>
+          <div class="field">
+            <label for="d-name">名前</label>
+            <input type="text" id="d-name" maxlength="50" required placeholder="例：〇〇割" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="d-month">割引が終わる月</label>
+            <input type="month" id="d-month" required placeholder="2027-03" pattern="\d{4}-\d{2}">
+          </div>
+          <p class="hint">その月の1日を期限として、30日前と当日にお知らせします。</p>
+          <button type="submit" class="btn btn-primary btn-block">登録</button>
+        </form>
+
+        <!-- 自由入力 -->
+        <form id="form-custom" class="card add-form" data-kind="custom" novalidate hidden>
+          <h3>自由に入力</h3>
+          <div class="field">
+            <label for="c-label">名前</label>
+            <input type="text" id="c-label" maxlength="50" required placeholder="例：動画配信の無料体験" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="c-date">日付</label>
+            <input type="date" id="c-date" required>
+          </div>
+          <p class="hint">3日前と当日にお知らせします。</p>
+          <button type="submit" class="btn btn-primary btn-block">登録</button>
+        </form>
+      </section>
+
+      <!-- 4. 割高診断 -->
+      <section id="tab-diag" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-diag" tabindex="0" hidden>
+        <div class="section-head">
+          <h2>割高診断</h2>
+          <span class="badge badge-pr">PR</span>
+        </div>
+        <p class="hint">入力した内容はこの画面の中だけで計算します。サーバーへの送信や保存はしません。</p>
+        <form id="form-diag" class="card" novalidate>
+          <fieldset class="radio-group">
+            <legend>今の月額料金（端末代の分割払いを除く）</legend>
+            <div id="diag-fee" class="radio-list"></div>
+          </fieldset>
+          <fieldset class="radio-group">
+            <legend>毎月のデータ使用量</legend>
+            <div id="diag-data" class="radio-list"></div>
+          </fieldset>
+          <button type="submit" class="btn btn-primary btn-block">診断する</button>
+        </form>
+        <div id="diag-result" class="card result" aria-live="polite" hidden></div>
+        <div class="card basis">
+          <h3>判定の根拠</h3>
+          <ul class="plain-list">
+            <li>格安SIMの料金の目安：<span id="diag-updated">（読み込み中）</span>時点の当サービスの調べ（data/plans.json）です。</li>
+            <li>計算方法：選んだ月額料金の帯の下限と上限から、同じデータ量の格安SIMの一般的な月額（目安）を引いて、節約できる額の幅を出しています。12倍した額を1年分の目安としています。</li>
+            <li>通話料・オプション料・端末代・解約金や、家族割などの割引は考慮していません。</li>
+          </ul>
+          <p class="disclaimer-inline">この診断は目安です。特定の会社の料金を保証するものではありません。乗り換えの前に、必ず各社の公式サイトで料金と条件を確認してください。</p>
+        </div>
+        <div id="affiliate-block" class="card" hidden>
+          <div class="section-head">
+            <h3>格安SIMの例</h3>
+            <span class="badge badge-pr">PR</span>
+          </div>
+          <p class="hint">以下は広告（アフィリエイトリンク）です。リンク先で申し込みがあると、運営者が報酬を受け取ることがあります。表示順は料金の安さやおすすめ度を表すものではありません。</p>
+          <ul id="affiliate-list" class="affiliate-list"></ul>
+        </div>
+      </section>
+
+      <!-- 5. 設定 -->
+      <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-settings" tabindex="0" hidden>
+        <h2>設定</h2>
+        <div class="card">
+          <div class="switch-row">
+            <label for="notify-toggle" class="switch-label">
+              <span class="switch-title">LINE で通知を受け取る</span>
+              <span class="hint">期限の前に、1日1通にまとめてお知らせします。</span>
+            </label>
+            <input type="checkbox" id="notify-toggle" class="switch" role="switch">
+          </div>
+        </div>
+        <div class="card danger-zone">
+          <h3>データの削除</h3>
+          <p>登録した期限と、あなたの LINE userId をすべて削除します。元に戻せません。</p>
+          <button type="button" id="delete-all" class="btn btn-danger btn-block">すべてのデータを削除</button>
+        </div>
+        <p class="links-inline">
+          <a href="terms.html">利用規約</a>
+          <a href="privacy.html">プライバシーポリシー</a>
+        </p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <p class="links-inline">
+      <a href="terms.html">利用規約</a>
+      <a href="privacy.html">プライバシーポリシー</a>
+    </p>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

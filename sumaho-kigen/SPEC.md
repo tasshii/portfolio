@@ -6,7 +6,7 @@
 ```
 sumaho-kigen/
   PLAN.md / SPEC.md / README.md
-  data/plans.json        … キャリアのプログラム定義と格安SIMの価格帯（GitHub Pages で公開）
+  data/plans.json        … キャリアのプログラム定義と格安SIMの価格帯（Cloudflare Pages で公開）
   gas/                   … Google Apps Script（スプレッドシートに紐づくスクリプト）
     appsscript.json
     logic.js             … 純粋関数のみ（Apps Script のサービスを使わない）。Node でテストする
@@ -17,13 +17,13 @@ sumaho-kigen/
     line.js              … LINE API 呼び出し（push / reply / IDトークン検証 / プロフィール取得）
     notify.js            … 毎日の通知（時間主導トリガー）
     setup.js             … 初期化（シート作成・トリガー登録）
-  liff/                  … LIFF の画面（GitHub Pages で公開する静的ファイル）
+  liff/                  … LIFF の画面（Cloudflare Pages で公開する静的ファイル）
     index.html, app.js, style.css, config.js, privacy.html, terms.html
   test/                  … Node のテスト（`node --test 'sumaho-kigen/test/*.test.js'`）
   docs/SETUP.md          … 利用者（作者）向けの登録・デプロイ手順
 ```
-リポジトリは GitHub Pages で公開済み（ルートに `.nojekyll`）。そのため LIFF の URL は
-`https://<user>.github.io/portfolio/sumaho-kigen/liff/`、plans.json は `.../sumaho-kigen/data/plans.json` になる。
+リポジトリのルートを Cloudflare Pages で公開する（ビルドなし、本番ブランチは main。GitHub Pages は商用目的の利用制限があるため使わない）。そのため LIFF の URL は
+`https://<project>.pages.dev/sumaho-kigen/liff/`、plans.json は `.../sumaho-kigen/data/plans.json` になる。
 
 ## 日付の扱い
 - タイムゾーンはすべて Asia/Tokyo。保存する日付は文字列 `YYYY-MM-DD`、年月は `YYYY-MM`。

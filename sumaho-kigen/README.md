@@ -8,7 +8,7 @@
 | [SPEC.md](SPEC.md) | 実装仕様（API・データ構造・期限計算のルール） |
 | [docs/SETUP.md](docs/SETUP.md) | LINE・Google の登録から公開までの手順 |
 | `gas/` | バックエンド（Google Apps Script） |
-| `liff/` | 画面（LINE 内で開く Web ページ。GitHub Pages で公開） |
+| `liff/` | 画面（LINE 内で開く Web ページ。Cloudflare Pages で公開） |
 | `data/plans.json` | キャリアの返却プログラム定義と格安SIMの料金帯 |
 | `test/` | 期限計算のテスト |
 

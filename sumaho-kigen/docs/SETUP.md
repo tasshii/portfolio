@@ -1,6 +1,6 @@
 # セットアップ手順（作者向け）
 
-この手順書どおりに進めると、LINE 公式アカウント・LIFF・Google Apps Script（GAS）・GitHub Pages がつながり、サービスを公開できます。
+この手順書どおりに進めると、LINE 公式アカウント・LIFF・Google Apps Script（GAS）・Cloudflare Pages がつながり、サービスを公開できます。
 所要時間の目安は 2〜3 時間です。
 
 > **画面名についての注意**
@@ -13,8 +13,34 @@
 
 - LINE アカウント（スマホの LINE アプリ）
 - Google アカウント
-- GitHub アカウント（このリポジトリを GitHub Pages で公開済みであること）
+- GitHub アカウント（このリポジトリを管理するため）
+- Cloudflare アカウント（画面の公開に使う。0-1 で作る）
 - メモ帳（途中で出てくる ID や URL を控えます。下の表を写しておくと便利です）
+
+### 0-1. Cloudflare Pages で画面を公開する
+
+画面（`liff/`）と料金データ（`data/plans.json`）は **Cloudflare Pages**（無料プランでも商用利用・広告掲載が可能）で公開します。
+GitHub Pages は、商売や商用サービスを主な目的とするサイトでの利用が規約で制限されているため使いません。
+
+1. https://dash.cloudflare.com/ でアカウントを作る（無料プランで十分）。
+2. 「Workers & Pages」→「作成」→「Pages」→「Git に接続」を選び、GitHub と連携してこのリポジトリ（`portfolio`）を選ぶ。
+   - 画面に「Workers」をすすめる案内が出ることがありますが、Pages を選びます。
+3. ビルドの設定を次のようにする。
+
+| 項目 | 値 |
+|---|---|
+| プロジェクト名 | 好きな名前（これが URL の `<プロジェクト名>.pages.dev` になる） |
+| 本番ブランチ | `main` |
+| フレームワーク プリセット | なし（None） |
+| ビルドコマンド | 空欄 |
+| ビルド出力ディレクトリ | 空欄（リポジトリのルートをそのまま公開する）。空欄で進めないときは `/` |
+
+4. 「保存してデプロイ」を押し、終わったら次の2つが開けることを確認する。
+   - `https://<プロジェクト名>.pages.dev/sumaho-kigen/liff/?demo=1`
+   - `https://<プロジェクト名>.pages.dev/sumaho-kigen/data/plans.json`
+5. 以後は `main` に push するたびに自動で公開されます（`main` 以外のブランチは、確認用の別 URL に公開されます）。
+
+> **「Web Analytics」などのアクセス解析は有効にしないこと。** プライバシーポリシーに「画面には広告配信やアクセス解析のためのタグを入れていない」と書いているためです。有効にするなら、先にプライバシーポリシーを書き換えます。
 
 | 控えるもの | どこで使う | 値 |
 |---|---|---|
@@ -116,7 +142,7 @@ LIFF を開いたときに公式アカウントの友だち追加を促せるよ
 |---|---|
 | LIFFアプリ名 | サービス名 |
 | サイズ | **Full** |
-| エンドポイントURL | `https://<GitHubユーザー名>.github.io/portfolio/sumaho-kigen/liff/`（最後の `/` を忘れずに） |
+| エンドポイントURL | `https://<プロジェクト名>.pages.dev/sumaho-kigen/liff/`（最後の `/` を忘れずに） |
 | Scope | **openid** と **profile** にチェック（`liff.getFriendship()` に profile が必要。表示名などは取得しません。chat_message.write は不要） |
 | 友だち追加オプション | **On (normal)**（LIFF を開いたとき、公式アカウントの友だち追加を表示する） |
 | Scan QR など | オフのまま |
@@ -172,7 +198,7 @@ LINE ログインチャネルは作った直後は「開発中」で、**チャ�
 | `CHANNEL_ACCESS_TOKEN` | 1-4 で控えたチャネルアクセストークン（長期） |
 | `LIFF_CHANNEL_ID` | 2-1 で控えた LINE ログインチャネルの チャネルID（Messaging API チャネルの ID ではない） |
 | `LIFF_URL` | `https://liff.line.me/<LIFF ID>` |
-| `PLANS_URL` | `https://<GitHubユーザー名>.github.io/portfolio/sumaho-kigen/data/plans.json` |
+| `PLANS_URL` | `https://<プロジェクト名>.pages.dev/sumaho-kigen/data/plans.json` |
 | `ADMIN_USER_ID` | 自分の LINE userId（下の説明を参照） |
 
 **ADMIN_USER_ID（自分の userId）の調べ方**
@@ -235,7 +261,7 @@ window.APP_CONFIG = {
 };
 ```
 
-2. コミットして push する。
+2. コミットして `main` に push する（Cloudflare Pages が自動で公開します）。
 
 ```bash
 git add sumaho-kigen/liff/config.js
@@ -243,12 +269,12 @@ git commit -m "LIFF と GAS の設定を追加"
 git push
 ```
 
-3. 1〜2分待ってから、パソコンのブラウザで `https://<GitHubユーザー名>.github.io/portfolio/sumaho-kigen/liff/` を開く。
+3. 1〜2分待ってから、パソコンのブラウザで `https://<プロジェクト名>.pages.dev/sumaho-kigen/liff/` を開く。
    - `LIFF_ID` を設定した後は、通常のブラウザで開いても **デモモードにはなりません**。LINE ログインの画面に移り、ログインすると本番の API を使います（友だちでなければ「友だち追加のお願い」が出ます）。
    - 本番のデータに触れずに画面だけ確かめたいときは、URL の最後に **`?demo=1`** を付けて開く（`.../sumaho-kigen/liff/?demo=1`）。右上に「デモモード」と出て、API は呼ばれず、データはそのブラウザの中にだけ保存されます。画面が表示されれば公開は成功です。
    - LINE 内で「読み込みに失敗しました。LINE を再起動してください」と出るときは、`LIFF_ID` とエンドポイント URL を確認する（8 のトラブルシューティング）。
-   - `https://<GitHubユーザー名>.github.io/portfolio/sumaho-kigen/data/plans.json` も開けることを確認する。
-4. 更新が反映されないときは、GitHub のリポジトリの「Actions」タブで Pages のデプロイが終わっているか確認し、ブラウザで再読み込み（スーパーリロード）する。
+   - `https://<プロジェクト名>.pages.dev/sumaho-kigen/data/plans.json` も開けることを確認する。
+4. 更新が反映されないときは、Cloudflare のダッシュボード（Workers & Pages → プロジェクト → デプロイ）でデプロイが終わっているか確認し、ブラウザで再読み込み（スーパーリロード）する。
 
 ---
 
@@ -331,7 +357,7 @@ GAS はコードを保存しただけでは **公開中のウェブアプリに�
 
 - **LINE 内のショートカットは、おそらく使えない前提で考える。** LINE の公式ドキュメントでは `liff.createShortcutOnHomeScreen()` は **LINE ミニアプリ向けの機能で、審査済み（verified）のミニアプリだけ**が使えるとされています（未審査のミニアプリは開発用の内部チャネルでのテストのみ）。このサービスは LINE ログインチャネルの LIFF アプリなので、`isApiAvailable` が false になり、手順の案内が出る可能性が高いです。【要確認】通常の LIFF アプリで使えるかどうか、LINE の右上メニューに「ホーム画面に追加」が出るかどうかは、実機で確かめてください。コンソール側で追加の設定は見つかっていません。
 - iOS でショートカットを作るとき、LINE の公式ドキュメントでは「既定のブラウザが Safari ならすべてのバージョン、Chrome なら iOS 16.4 以降で動作。それ以外のブラウザは 16.4 以降でも動作保証なし」とされ、条件に合わないとエラーページが出ます。Android では、一部の端末で既存のショートカットが消えることがあると注記されています。
-- ブラウザでホーム画面に追加したアイコンは GitHub Pages の URL（`.../sumaho-kigen/liff/`）を開きますが、`LIFF_ID` を設定済みなら上の起動画面だけを出し、ログインはしません。iOS のホーム画面から開いた Web アプリは Safari と Cookie を共有しないため、そこで LINE ログインをすると元の画面に戻れないおそれがあるからです。
+- ブラウザでホーム画面に追加したアイコンは Cloudflare Pages の URL（`.../sumaho-kigen/liff/`）を開きますが、`LIFF_ID` を設定済みなら上の起動画面だけを出し、ログインはしません。iOS のホーム画面から開いた Web アプリは Safari と Cookie を共有しないため、そこで LINE ログインをすると元の画面に戻れないおそれがあるからです。
 - ホーム画面からではなく普通のブラウザで開いた場合は、これまでどおり LINE ログインに進みます。
 - LINE 内の「ブラウザで開く」ボタンは、URL のクエリ（`liff.state` や認可コードなど）を外し、ページの URL（`origin + pathname`）だけを渡します。
 - 関係するファイル：`liff/manifest.webmanifest`、`liff/icons/`（`icon.svg` が元の絵。PNG は 192px・512px・180px）、`liff/sw.js`。
@@ -347,14 +373,14 @@ GAS はコードを保存しただけでは **公開中のウェブアプリに�
 | 友だち追加しても「ようこそ」が来ない | ① 1-3 で Webhook がオン、応答メッセージ・あいさつメッセージがオフか ② Webhook URL が `/exec` で終わる最新の URL か ③ 「Webhookの利用」がオンか ④ GAS の「実行数」に doPost があるか、エラーが出ていないか ⑤ スクリプトプロパティ `CHANNEL_ACCESS_TOKEN` が正しいか（前後の空白に注意） |
 | 「ようこそ」とは別に自動応答が届く | 1-3 の応答メッセージ・あいさつメッセージがオフになっているか |
 | GAS の実行数に何も出ない | ウェブアプリのアクセスが「全員」か。コード更新後に「デプロイを管理」で新バージョンを作ったか |
-| LIFF を開くと「400 Bad Request」や真っ白 | LIFF のエンドポイント URL が GitHub Pages の URL と完全に一致しているか（最後の `/`、`https`）。`config.js` の `LIFF_ID` が正しいか |
+| LIFF を開くと「400 Bad Request」や真っ白 | LIFF のエンドポイント URL が Cloudflare Pages の URL と完全に一致しているか（最後の `/`、`https`）。`config.js` の `LIFF_ID` が正しいか |
 | 自分は開けるが他の人が LIFF を開けない | 2-4 の LINE ログインチャネルが「開発中」のままになっていないか |
 | LIFF で登録すると「認証エラー」など | スクリプトプロパティ `LIFF_CHANNEL_ID` が **LINE ログインチャネル** の チャネルID か。LINE ログインチャネルと Messaging API チャネルが同じプロバイダーか。LIFF の Scope に openid が入っているか |
 | LIFF で「通信エラー」 | `config.js` の `GAS_URL` が `/exec` の URL か。GAS の「実行数」でエラーを確認 |
 | ブロックしてもデータが消えない | 「Webhookの利用」がオンか。GAS の「実行数」で unfollow の処理にエラーがないか |
 | 通知が届かない | `dailyNotify` のトリガーが登録されているか（3-4 の 5）。`users` の `notify_enabled` が true か。今月の送信数が200通を超えていないか |
 | `setup` 実行時に「権限が必要」で止まる | 3-4 の承認手順をやり直す。会社や学校の Google アカウントでは管理者に制限されていることがあるので、個人アカウントを使う |
-| plans.json の変更が画面に出ない | GitHub Pages の反映待ち（数分）。ブラウザ・LINE のキャッシュ。JSON の形が壊れていないか（7 のコマンドで確認） |
+| plans.json の変更が画面に出ない | Cloudflare Pages の反映待ち（数分）。`main` に push したか。GAS 側は6時間キャッシュするので最大6時間遅れる。ブラウザ・LINE のキャッシュ。JSON の形が壊れていないか（7 のコマンドで確認） |
 | GAS の URL が変わってしまった | 「新しいデプロイ」を作ってしまった場合。LINE の Webhook URL と `config.js` の `GAS_URL` を新しい URL に書き換える |
 
 ---

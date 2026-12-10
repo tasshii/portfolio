@@ -49,7 +49,7 @@
 3. 広告は採算が合わないので使わない。
 
 ## 6. 技術構成（MVP）
-- **画面**：LIFF（GitHub Pages に置く静的HTML/JS）。LINEの中で入力が完結する。
+- **画面**：LIFF（Cloudflare Pages に置く静的HTML/JS。GitHub Pages は商用目的の利用制限があるため変更）。LINEの中で入力が完結する。
 - **サーバー**：Google Apps Script（Webアプリ）。LIFFのIDトークンをサーバー側で検証する。
 - **DB**：スプレッドシート（users / contracts / reminders / send_log）。
 - **通知**：LINE Messaging API ＋ カレンダー登録（.ics）。メールは後回し、Web Pushは採用しない（GASで暗号化処理ができないため）。

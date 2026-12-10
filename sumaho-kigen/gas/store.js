@@ -16,6 +16,10 @@ var storeLockDepth_ = 0;
 
 // ---------- 低レベル ----------
 
+/**
+ * スクリプトロックの中で fn を実行する。再入可能：入れ子で呼ばれても、外側でだけ取得・解放する。
+ * （api.js の「探してから書く」処理を1つのロックにまとめ、中で store の関数を呼んでもデッドロックしない）
+ */
 function withLock_(fn) {
   if (storeLockDepth_ > 0) return fn();
   var lock = LockService.getScriptLock();
@@ -247,11 +251,34 @@ function addContractWithReminders(userId, contract, reminders) {
   });
 }
 
-function addReminderRow(userId, reminder) {
+/** reminder を1件追加する。contractId（任意）を渡すと、その契約に紐づける */
+function addReminderRow(userId, reminder, contractId) {
   return withLock_(function () {
-    var row = newReminderRow_(userId, '', reminder, nowJst_());
+    var row = newReminderRow_(userId, contractId || '', reminder, nowJst_());
     appendAll_('reminders', [row]);
     return strip_(row);
+  });
+}
+
+var STORE_REMINDER_UPDATABLE = { type: true, label: true, due_date: true, notify_offsets: true, sent_log: true, status: true };
+
+/**
+ * reminder の一部の列を更新する。line_user_id と reminder_id が一致する行だけが対象。
+ * 更新した reminder（line_user_id なし）を返す。見つからなければ null。
+ */
+function updateReminderFields(userId, reminderId, fields) {
+  return withLock_(function () {
+    var rows = readAll_('reminders');
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (r.line_user_id !== userId || r.reminder_id !== reminderId) continue;
+      Object.keys(fields || {}).forEach(function (k) {
+        if (STORE_REMINDER_UPDATABLE[k]) r[k] = fields[k];
+      });
+      updateRow_('reminders', r);
+      return strip_(r);
+    }
+    return null;
   });
 }
 

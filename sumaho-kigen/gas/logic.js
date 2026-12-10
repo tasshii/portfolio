@@ -104,20 +104,70 @@ function monthIndexToYm(purchaseYm, n, anchor) {
 }
 
 /**
- * 加入日に当てはまる version を返す（effective_from ≦ 加入日 ≦ effective_to。to が null なら上限なし）。
- * 複数当てはまる場合は effective_from が最も新しいもの。なければ null。
+ * プログラムが期限計算の基準として何を受け取るか。
+ * 'join_ym'：加入年月（YYYY-MM。My docomo などの契約画面で確認した値）。
+ * 'confirmed_dates'：契約画面で確認した日付（受付開始日・申込日）。buildConfirmedReminders で計算する。
+ * 'purchase_date'（既定）：購入日＝加入日（YYYY-MM-DD）。
  */
-function findVersion(program, purchaseDate) {
-  if (!program || !Array.isArray(program.versions) || !isValidDateStr(purchaseDate)) return null;
-  var best = null;
+function programInputBase(program) {
+  var b = program && program.input_base;
+  return b === 'join_ym' || b === 'confirmed_dates' ? b : 'purchase_date';
+}
+
+/** 計算を行わず、確認した日付の手入力（custom）だけを案内するプログラムか */
+function isManualOnly(program) {
+  return !!(program && program.manual_only === true);
+}
+
+/** 基準値がそのプログラムの入力形式に合っているか */
+function isValidProgramBase(program, base) {
+  return programInputBase(program) === 'join_ym' ? isValidYm(base) : isValidDateStr(base);
+}
+
+/**
+ * 基準値に当てはまる version の候補（effective_from が新しい順）。
+ * 日付（YYYY-MM-DD）なら effective_from ≦ 日付 ≦ effective_to。
+ * 年月（YYYY-MM）なら、その月と適用期間が1日でも重なる版（月の途中で切り替わる場合は複数になる）。
+ */
+function findVersionCandidates(program, base) {
+  if (!program || !Array.isArray(program.versions)) return [];
+  var isYm = isValidYm(base);
+  if (!isYm && !isValidDateStr(base)) return [];
+  var out = [];
   for (var i = 0; i < program.versions.length; i++) {
     var v = program.versions[i];
     if (!v || !v.effective_from) continue;
-    if (purchaseDate < v.effective_from) continue;
-    if (v.effective_to && purchaseDate > v.effective_to) continue;
-    if (!best || v.effective_from > best.effective_from) best = v;
+    if (isYm) {
+      if (base < v.effective_from.slice(0, 7)) continue;
+      if (v.effective_to && base > v.effective_to.slice(0, 7)) continue;
+    } else {
+      if (base < v.effective_from) continue;
+      if (v.effective_to && base > v.effective_to) continue;
+    }
+    out.push(v);
   }
-  return best;
+  out.sort(function (a, b) { return a.effective_from < b.effective_from ? 1 : a.effective_from > b.effective_from ? -1 : 0; });
+  return out;
+}
+
+/**
+ * 基準値（加入日 YYYY-MM-DD、または加入年月 YYYY-MM）に当てはまる version を返す。
+ * 複数当てはまる場合は effective_from が最も新しいもの。なければ null。
+ */
+function findVersion(program, base) {
+  return findVersionCandidates(program, base)[0] || null;
+}
+
+/**
+ * 版を決める。versionCode があれば、基準値の候補の中からその版を選ぶ（候補にない版なら null）。
+ * なければ effective_from が最も新しい候補（findVersion と同じ）。
+ * 年月で計算する月に版の切り替えがあるとき（候補が2つ以上）、画面で選んでもらった版を渡すために使う。
+ */
+function pickVersion(program, base, versionCode) {
+  var cands = findVersionCandidates(program, base);
+  if (versionCode == null || versionCode === '') return cands[0] || null;
+  for (var i = 0; i < cands.length; i++) if (cands[i].version === versionCode) return cands[i];
+  return null;
 }
 
 var LOGIC_SHIPPING_NOTES = {
@@ -125,39 +175,198 @@ var LOGIC_SHIPPING_NOTES = {
   next_month_15: '（郵送は申込の翌月15日必着）'
 };
 
+/** 'YYYY-MM-DD' → '2028年1月15日' */
+function formatJpYmd(dateStr) {
+  return Number(dateStr.slice(0, 4)) + '年' + Number(dateStr.slice(5, 7)) + '月' + Number(dateStr.slice(8, 10)) + '日';
+}
+
+/** 'YYYY-MM' → '2026年12月' */
+function formatJpYm(ym) {
+  return Number(ym.slice(0, 4)) + '年' + Number(ym.slice(5, 7)) + '月';
+}
+
+/** 申込月に返却を申し込んだときの郵送の到着期限（YYYY-MM-DD）。arrival が不明なら null */
+function shippingArrivalDate(applyYm, arrival) {
+  if (arrival === 'next_month_end') return lastDayOfMonth(addMonthsYm(applyYm, 1));
+  if (arrival === 'next_month_15') return addMonthsYm(applyYm, 1) + '-15';
+  return null;
+}
+
 /**
- * 端末プログラムの reminder（id なし）を作る。版が見つからなければ空配列。
- * to_month があるウィンドウは type: return（from_month もあれば to_month を優先）。
- * from_month だけのウィンドウは type: return_start。
- * label は「{program.name}：{window.label}」。return のときだけ郵送の必着条件を末尾に付ける。
+ * 端末プログラムの reminder（id なし）を作る。版が見つからない・基準値の形式が違うときは空配列。
+ * base は programInputBase(program) に従う（加入年月 YYYY-MM か、購入日 YYYY-MM-DD）。
+ * - to_month があり kind が 'milestone' のウィンドウ：type: return_milestone。
+ *   その月の末日を due_date にし、label に「{n}か月目（YYYY年M月）」を入れる。返却手続きの最終期限とは書かない。
+ * - それ以外で to_month があるウィンドウ：type: return（from_month もあれば to_month を優先）。
+ * - from_month だけのウィンドウ：type: return_start。show_month があれば label を「{n}か月目（YYYY年M月）＝{window.label}」にする。
+ * - kind が 'estimate_only' のウィンドウはスキップする（表示専用。estimateWindows で扱う）。
+ * - manual_only のプログラムと input_base: confirmed_dates のプログラムは空配列（後者は buildConfirmedReminders）。
+ * - version.shipping.separate_item が true なら、郵送の必着条件を label の末尾に付けず、
+ *   「その月に申し込んだ場合の郵送の到着期限」を type: return_shipping の別項目にする。
+ *   false なら従来どおり、return のときだけ label の末尾に必着条件を付ける。
  */
-function buildProgramReminders(program, purchaseDate) {
-  var version = findVersion(program, purchaseDate);
+function buildProgramReminders(program, base, versionCode) {
+  // 計算しないプログラム（manual_only）と、確認した日付から作るプログラム（confirmed_dates）は対象外
+  if (isManualOnly(program) || programInputBase(program) === 'confirmed_dates') return [];
+  if (!isValidProgramBase(program, base)) return [];
+  var version = pickVersion(program, base, versionCode);
   if (!version) return [];
-  var purchaseYm = purchaseDate.slice(0, 7);
+  var baseYm = base.slice(0, 7);
   var arrival = version.shipping && version.shipping.arrival;
+  var separateShipping = !!(version.shipping && version.shipping.separate_item);
   var out = [];
   var windows = version.windows || [];
   for (var i = 0; i < windows.length; i++) {
     var w = windows[i];
-    var base = program.name + '：' + w.label;
+    var prefix = (program.label_name || program.name) + '：';
+    if (w.kind === 'estimate_only') continue; // 表示専用の目安（estimateWindows）。保存も通知もしない
     if (w.to_month != null) {
-      out.push({
-        type: 'return',
-        label: base + (LOGIC_SHIPPING_NOTES[arrival] || ''),
-        due_date: lastDayOfMonth(monthIndexToYm(purchaseYm, w.to_month, version.anchor)),
-        notify_offsets: [30, 7, 0]
-      });
+      var ym = monthIndexToYm(baseYm, w.to_month, version.anchor);
+      if (w.kind === 'milestone') {
+        out.push({
+          type: 'return_milestone',
+          label: prefix + w.to_month + 'か月目（' + formatJpYm(ym) + '）＝' + w.label,
+          due_date: lastDayOfMonth(ym),
+          notify_offsets: [30, 7, 0]
+        });
+      } else {
+        out.push({
+          type: 'return',
+          label: prefix + w.label + (separateShipping ? '' : (LOGIC_SHIPPING_NOTES[arrival] || '')),
+          due_date: lastDayOfMonth(ym),
+          notify_offsets: [30, 7, 0]
+        });
+      }
+      var arrivalDate = separateShipping ? shippingArrivalDate(ym, arrival) : null;
+      if (arrivalDate) {
+        out.push({
+          type: 'return_shipping',
+          label: prefix + '郵送返却の到着期限（' + formatJpYm(ym) + 'に返却を申し込んだ場合）',
+          due_date: arrivalDate,
+          notify_offsets: [7, 0]
+        });
+      }
     } else if (w.from_month != null) {
+      var startYm = monthIndexToYm(baseYm, w.from_month, version.anchor);
       out.push({
         type: 'return_start',
-        label: base,
-        due_date: firstDayOfMonth(monthIndexToYm(purchaseYm, w.from_month, version.anchor)),
+        label: w.show_month
+          ? prefix + w.from_month + 'か月目（' + formatJpYm(startYm) + '）＝' + w.label
+          : prefix + w.label,
+        due_date: firstDayOfMonth(startYm),
         notify_offsets: [0]
       });
     }
   }
   return out;
+}
+
+/**
+ * kind: "estimate_only" のウィンドウの目安を [{label, n, ym}] で返す（表示専用。保存・通知はしない）。
+ * purchaseDate は購入日（YYYY-MM-DD）。n は from_month（なければ to_month）。
+ */
+function estimateWindows(program, purchaseDate, versionCode) {
+  if (isManualOnly(program) || !isValidDateStr(purchaseDate)) return [];
+  var version = pickVersion(program, purchaseDate, versionCode);
+  if (!version) return [];
+  var out = [];
+  (version.windows || []).forEach(function (w) {
+    if (w.kind !== 'estimate_only') return;
+    var n = w.from_month != null ? w.from_month : w.to_month;
+    if (n == null) return;
+    out.push({ label: w.label, n: n, ym: monthIndexToYm(purchaseDate.slice(0, 7), n, version.anchor) });
+  });
+  return out;
+}
+
+/** confirmed_dates のプログラムで使う版。versionCode があればその版、なければ基準日に当てはまる版 */
+function confirmedVersion_(program, baseDate, versionCode) {
+  var vs = (program && program.versions) || [];
+  if (versionCode != null && versionCode !== '') {
+    for (var i = 0; i < vs.length; i++) if (vs[i] && vs[i].version === versionCode) return vs[i];
+    return null;
+  }
+  return findVersion(program, baseDate);
+}
+
+/**
+ * 契約画面で確認した日付から reminder を作る（input_base: confirmed_dates のプログラムだけ）。
+ * - startDate（必須）：特典の受付開始日 → type: return_start
+ * - applyDate（任意）：返却を申し込む日 → type: return_collection（申込月の翌月末＝confirmed.apply_arrival）
+ * startDate が不正、applyDate が不正または startDate より前、対象外のプログラムなら空配列。
+ */
+function buildConfirmedReminders(program, dates, versionCode) {
+  if (isManualOnly(program) || programInputBase(program) !== 'confirmed_dates') return [];
+  var startDate = dates && dates.startDate;
+  var applyDate = dates && dates.applyDate;
+  if (!isValidDateStr(startDate)) return [];
+  var hasApply = applyDate != null && applyDate !== '';
+  if (hasApply && (!isValidDateStr(applyDate) || applyDate < startDate)) return [];
+  var version = confirmedVersion_(program, startDate, versionCode);
+  var confirmed = (version && version.confirmed) || program.confirmed;
+  if (!confirmed || !confirmed.start_label) return [];
+  var prefix = (program.label_name || program.name) + '：';
+  var out = [{
+    type: 'return_start',
+    label: prefix + confirmed.start_label,
+    due_date: startDate,
+    notify_offsets: [7, 0]
+  }];
+  if (hasApply) {
+    var due = shippingArrivalDate(applyDate.slice(0, 7), confirmed.apply_arrival);
+    if (due) {
+      out.push({
+        type: 'return_collection',
+        label: prefix + '回収・査定完了期限（' + formatJpYmd(applyDate) + 'に申し込んだ場合）',
+        due_date: due,
+        notify_offsets: [7, 0]
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * 同じ端末の confirmed_dates の登録を探す（同じユーザーの contracts / reminders を渡す）。
+ * 「同じ端末」＝同じ program_code で、その contract の return_start の due_date が同じ受付開始日。
+ * ただし purchaseDate と既存の contract.purchase_date がどちらも空でなく、違う場合は別の端末として扱う
+ * （どちらかが空なら合流する）。複数あれば created_at が最も古いもの。なければ null。
+ */
+function findSameConfirmedContract(contracts, reminders, programCode, startDate, purchaseDate) {
+  var starts = {};
+  (reminders || []).forEach(function (r) {
+    if (r && r.type === 'return_start' && r.due_date === startDate && r.contract_id) starts[r.contract_id] = true;
+  });
+  var best = null;
+  (contracts || []).forEach(function (c) {
+    if (!c || c.program_code !== programCode || !starts[c.contract_id]) return;
+    if (purchaseDate && c.purchase_date && c.purchase_date !== purchaseDate) return;
+    if (!best || String(c.created_at || '') < String(best.created_at || '')) best = c;
+  });
+  return best;
+}
+
+/**
+ * 申込日を入れたときの回収・査定完了期限の扱いを決める（buildConfirmedReminders と同じ規則で中身を作る）。
+ * 返り値 {action, fields}：
+ * - existingCollection がなければ 'add'（fields は新しい reminder の内容）
+ * - label と due_date が同じなら 'none'（sent_log を消さない）
+ * - 違えば 'update'（fields に sent_log: [] と status: 'active' を含める）
+ * 回収・査定完了期限を作れない（日付が不正・対象外のプログラムなど）ときは {action: 'none', fields: null}。
+ */
+function planApplyDate(program, startDate, applyDate, existingCollection, versionCode) {
+  var built = buildConfirmedReminders(program, { startDate: startDate, applyDate: applyDate }, versionCode);
+  var coll = null;
+  for (var i = 0; i < built.length; i++) if (built[i].type === 'return_collection') coll = built[i];
+  if (!coll) return { action: 'none', fields: null };
+  var fields = { type: coll.type, label: coll.label, due_date: coll.due_date, notify_offsets: coll.notify_offsets };
+  if (!existingCollection) return { action: 'add', fields: fields };
+  if (existingCollection.label === fields.label && existingCollection.due_date === fields.due_date) {
+    return { action: 'none', fields: fields };
+  }
+  fields.sent_log = [];
+  fields.status = 'active';
+  return { action: 'update', fields: fields };
 }
 
 function buildOptionReminder(p) {
@@ -241,9 +450,10 @@ function formatDigest(items, todayStr) {
   (items || []).forEach(function (it) {
     var r = it.reminder;
     var left = it.daysLeft != null ? it.daysLeft : it.offset;
-    var when = r.type === 'return_start' && left === 0
-      ? '今日からお得に返却できます'
-      : offsetText_(left);
+    var when;
+    if (r.type === 'return_start' && left === 0) when = '今日からお得に返却できます';
+    else if (r.type === 'return_milestone') when = left === 0 ? '今日がこの月の最終日です' : 'この月の終わりまであと' + left + '日';
+    else when = offsetText_(left);
     lines.push('■' + r.label);
     lines.push('　' + formatJpDate(r.due_date) + '　' + when);
   });
@@ -315,7 +525,11 @@ if (typeof module !== 'undefined' && module.exports) {
     pad2: pad2, isValidDateStr: isValidDateStr, isValidYm: isValidYm, isLeapYear: isLeapYear,
     daysInMonth: daysInMonth, daysBetween: daysBetween, addDays: addDays, addMonthsYm: addMonthsYm,
     lastDayOfMonth: lastDayOfMonth, firstDayOfMonth: firstDayOfMonth, formatJpDate: formatJpDate,
-    monthIndexToYm: monthIndexToYm, findVersion: findVersion, buildProgramReminders: buildProgramReminders,
+    monthIndexToYm: monthIndexToYm, findVersion: findVersion, findVersionCandidates: findVersionCandidates, pickVersion: pickVersion,
+    programInputBase: programInputBase, isManualOnly: isManualOnly, isValidProgramBase: isValidProgramBase, formatJpYm: formatJpYm,
+    formatJpYmd: formatJpYmd, estimateWindows: estimateWindows, buildConfirmedReminders: buildConfirmedReminders,
+    findSameConfirmedContract: findSameConfirmedContract, planApplyDate: planApplyDate,
+    shippingArrivalDate: shippingArrivalDate, buildProgramReminders: buildProgramReminders,
     buildOptionReminder: buildOptionReminder, buildDiscountReminder: buildDiscountReminder,
     buildCustomReminder: buildCustomReminder, selectDueToday: selectDueToday, formatDigest: formatDigest,
     formatList: formatList, selectPurgeTargets: selectPurgeTargets, splitForLine: splitForLine, findStaleVersions: findStaleVersions

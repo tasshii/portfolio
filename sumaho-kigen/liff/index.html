@@ -120,18 +120,64 @@
         <!-- 端末プログラム -->
         <form id="form-program" class="card add-form" data-kind="program" novalidate>
           <h3>端末返却プログラム</h3>
-          <div class="field">
-            <label for="p-carrier">キャリア</label>
-            <select id="p-carrier" required></select>
+
+          <!-- ステップ1：キャリア -->
+          <fieldset class="step" id="p-step-carrier">
+            <legend><span class="step-no">1</span>端末を買ったキャリア</legend>
+            <p class="hint" id="p-carrier-note">いま使っている回線の会社ではなく、端末を買ったときのキャリアを選んでください。</p>
+            <div class="kind-options carrier-options" id="p-carriers"></div>
+          </fieldset>
+
+          <!-- ステップ2：返却プログラム -->
+          <fieldset class="step" id="p-step-program" hidden>
+            <legend><span class="step-no">2</span>返却プログラム</legend>
+            <div class="radio-list" id="p-programs"></div>
+          </fieldset>
+
+          <!-- 計算しない・わからないときの案内 -->
+          <div id="p-manual" class="notice notice-warn" hidden>
+            <p id="p-manual-text"></p>
+            <button type="button" id="p-manual-btn" class="btn btn-secondary btn-small">確認した日付を手入力する</button>
           </div>
-          <div class="field">
-            <label for="p-program">プログラム</label>
-            <select id="p-program" required></select>
-          </div>
-          <div class="field">
-            <label for="p-date">購入日（プログラムの加入日）</label>
-            <input type="date" id="p-date" required>
-          </div>
+
+          <!-- ステップ3：日付 -->
+          <fieldset class="step" id="p-step-dates" hidden>
+            <legend><span class="step-no">3</span>日付</legend>
+            <div class="field" id="p-date-field" hidden>
+              <label for="p-date">購入日（プログラムの加入日）</label>
+              <input type="date" id="p-date">
+            </div>
+            <div class="field" id="p-ym-field" hidden>
+              <label for="p-ym">加入年月（契約画面で確認した年月）</label>
+              <input type="month" id="p-ym" placeholder="2025-01" pattern="\d{4}-\d{2}">
+              <p class="hint" id="p-ym-note"></p>
+              <div class="check-row">
+                <input type="checkbox" id="p-ym-unknown">
+                <label for="p-ym-unknown" class="check-label">加入年月を確認できない</label>
+              </div>
+            </div>
+            <div id="p-confirmed-field" hidden>
+              <div class="field">
+                <label for="p-start">特典の受付開始日（My Y!mobile に表示された日）<span class="req">必須</span></label>
+                <input type="date" id="p-start" aria-describedby="p-start-hint">
+                <p class="hint" id="p-start-hint">My Y!mobile の契約内容に表示される日付を入れてください。</p>
+                <div class="check-row">
+                  <input type="checkbox" id="p-start-unknown">
+                  <label for="p-start-unknown" class="check-label">受付開始日を確認できない</label>
+                </div>
+              </div>
+              <div class="field">
+                <label for="p-apply">申込日（申し込んだ場合のみ）<span class="opt">任意</span></label>
+                <input type="date" id="p-apply">
+              </div>
+              <div class="field">
+                <label for="p-purchase-ref">購入日（参考表示用・任意）<span class="opt">任意</span></label>
+                <input type="date" id="p-purchase-ref" aria-describedby="p-purchase-ref-hint">
+                <p class="hint" id="p-purchase-ref-hint">購入日から数えた目安を参考として表示します。通知やカレンダーには使いません。</p>
+              </div>
+            </div>
+          </fieldset>
+
           <div id="p-preview" class="preview" aria-live="polite"></div>
           <button type="submit" id="p-submit" class="btn btn-primary btn-block" disabled>この内容で登録</button>
         </form>

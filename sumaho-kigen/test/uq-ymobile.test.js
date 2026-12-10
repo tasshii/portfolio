@@ -1,0 +1,222 @@
+'use strict';
+// UQ mobile（スマホトクするプログラム／＋ for UQ mobile／かえトク（旧））と、
+// ワイモバイル（新トクするサポート（A））の計算のテスト。入力はすべて架空の値。
+// 条件は依頼者の指示によるもので、公式ページは未確認（plans.json の notes 参照）。
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const logic = vm.createContext({});
+vm.runInContext(fs.readFileSync(path.join(root, 'gas', 'logic.js'), 'utf8'), logic, { filename: 'logic.js' });
+const Calc = require(path.join(root, 'liff', 'calc.js'));
+const plans = JSON.parse(fs.readFileSync(path.join(root, 'data', 'plans.json'), 'utf8'));
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const prog = (code) => {
+  const p = plans.programs.find((x) => x.code === code);
+  assert.ok(p, code + ' が plans.json にない');
+  return p;
+};
+
+// logic.js と calc.js の両方で実行し、一致を確かめてから結果を返す
+function both(fn, ...args) {
+  const a = plain(logic[fn](...args));
+  const b = plain(Calc[fn](...args));
+  assert.deepStrictEqual(b, a, fn + ' が calc.js と logic.js で一致すること ' + JSON.stringify(args.slice(1)));
+  return a;
+}
+
+const UQ = ['uq_smatoku', 'uq_smatoku_plus'];
+
+// ---------- UQ mobile ----------
+
+UQ.forEach((code) => {
+  test(code + '：2026年1月購入 → 13か月目は2027年1月、25か月目は2028年1月（目安）', () => {
+    const p = prog(code);
+    assert.strictEqual(logic.programInputBase(p), 'purchase_date');
+    const rs = both('buildProgramReminders', p, '2026-01-20');
+    assert.strictEqual(rs.length, 2, '郵送の項目は作らない');
+
+    const start = rs[0];
+    assert.strictEqual(start.type, 'return_start');
+    assert.strictEqual(start.due_date, '2027-01-01');
+    assert.strictEqual(start.label, (p.label_name || p.name) + '：13か月目（2027年1月）＝プログラムを利用できるようになる月');
+
+    const ms = rs[1];
+    assert.strictEqual(ms.type, 'return_milestone');
+    assert.strictEqual(ms.due_date, '2028-01-31');
+    assert.match(ms.label, /25か月目（2028年1月）/);
+    assert.match(ms.label, /最終期限ではありません/);
+
+    assert.ok(!rs.some((r) => r.type === 'return_shipping' || r.type === 'return'), '郵送・最終期限の項目はない');
+  });
+
+  test(code + '：月末・年末の購入でも暦月で数える', () => {
+    const p = prog(code);
+    assert.deepStrictEqual(both('buildProgramReminders', p, '2026-01-31').map((r) => r.due_date), ['2027-01-01', '2028-01-31']);
+    assert.deepStrictEqual(both('buildProgramReminders', p, '2025-12-31').map((r) => r.due_date), ['2026-12-01', '2027-12-31']);
+    // 25か月目が2月（うるう年）
+    assert.deepStrictEqual(both('buildProgramReminders', p, '2026-02-28').map((r) => r.due_date), ['2027-02-01', '2028-02-29']);
+    // 年月だけ・不正な日付は計算しない
+    assert.deepStrictEqual(both('buildProgramReminders', p, '2026-01'), []);
+    assert.deepStrictEqual(both('buildProgramReminders', p, '2026-02-30'), []);
+  });
+
+  test(code + '：データの前提（版は1つ、適用期間は未確認、郵送の到着日は unknown、verified は false）', () => {
+    const p = prog(code);
+    assert.strictEqual(p.carrier, 'uq');
+    assert.strictEqual(p.carrier_name, 'UQ mobile');
+    assert.strictEqual(p.versions.length, 1);
+    const v = p.versions[0];
+    assert.strictEqual(v.effective_period_unverified, true);
+    assert.strictEqual(v.shipping.arrival, 'unknown');
+    assert.strictEqual(v.fee_max_yen, null);
+    assert.strictEqual(v.verified, false);
+    assert.match(v.notes, /条件は依頼者の指示による。公式ページは未確認/);
+  });
+});
+
+test('UQ：通常版と＋版は別プログラム', () => {
+  assert.notStrictEqual(prog('uq_smatoku').name, prog('uq_smatoku_plus').name);
+  assert.strictEqual(prog('uq_smatoku_plus').name, 'スマホトクするプログラム＋ for UQ mobile');
+});
+
+test('UQ かえトクプログラム（旧）：計算しない（manual_only）', () => {
+  const p = prog('uq_kaetoku');
+  assert.strictEqual(logic.isManualOnly(p), true);
+  assert.strictEqual(Calc.isManualOnly(p), true);
+  assert.strictEqual(logic.isManualOnly(prog('uq_smatoku')), false);
+  assert.ok(p.manual_note);
+  assert.deepStrictEqual(p.versions, []);
+  assert.deepStrictEqual(both('buildProgramReminders', p, '2026-01-20'), []);
+  assert.deepStrictEqual(both('estimateWindows', p, '2026-01-20'), []);
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, { startDate: '2028-01-01' }), []);
+});
+
+// ---------- ワイモバイル ----------
+
+const YM = 'ymobile_shintoku_a';
+
+test('ワイモバイル：確認した日付が基準。buildProgramReminders は空配列', () => {
+  const p = prog(YM);
+  assert.strictEqual(logic.programInputBase(p), 'confirmed_dates');
+  assert.strictEqual(Calc.programInputBase(p), 'confirmed_dates');
+  assert.deepStrictEqual(both('buildProgramReminders', p, '2026-01-10'), []);
+  assert.match(p.versions[0].notes, /通知・カレンダーには使わない/);
+  assert.strictEqual(p.versions[0].verified, false);
+});
+
+test('ワイモバイル：estimateWindows は表示専用の目安（2026-01-10購入 → 2028-01）', () => {
+  const p = prog(YM);
+  const es = both('estimateWindows', p, '2026-01-10');
+  assert.strictEqual(es.length, 1);
+  assert.strictEqual(es[0].n, 25);
+  assert.strictEqual(es[0].ym, '2028-01');
+  assert.strictEqual(es[0].label, p.versions[0].windows[0].label);
+  assert.deepStrictEqual(both('estimateWindows', p, '2026-12-31').map((e) => e.ym), ['2028-12']);
+  assert.deepStrictEqual(both('estimateWindows', p, '2026-01'), []);
+  assert.deepStrictEqual(both('estimateWindows', p, 'x'), []);
+  // estimate_only のウィンドウがないプログラムでは空
+  assert.deepStrictEqual(both('estimateWindows', prog('uq_smatoku'), '2026-01-10'), []);
+});
+
+test('ワイモバイル：受付開始日だけ → 受付開始の1件', () => {
+  const p = prog(YM);
+  const rs = both('buildConfirmedReminders', p, { startDate: '2028-01-12' });
+  assert.deepStrictEqual(rs, [{
+    type: 'return_start',
+    label: p.name + '：特典の受付開始日（My Y!mobileで確認した日）',
+    due_date: '2028-01-12',
+    notify_offsets: [7, 0]
+  }]);
+  // applyDate が空文字・null でも同じ
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, { startDate: '2028-01-12', applyDate: '' }), rs);
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, { startDate: '2028-01-12', applyDate: null }), rs);
+});
+
+test('ワイモバイル：申込日 2028-01-15 → 回収・査定完了期限は 2028-02-29（うるう年）', () => {
+  const p = prog(YM);
+  const rs = both('buildConfirmedReminders', p, { startDate: '2028-01-12', applyDate: '2028-01-15' });
+  assert.strictEqual(rs.length, 2);
+  const [start, coll] = rs;
+  assert.strictEqual(start.type, 'return_start');
+  assert.strictEqual(start.due_date, '2028-01-12');
+  assert.deepStrictEqual(coll, {
+    type: 'return_collection',
+    label: p.name + '：回収・査定完了期限（2028年1月15日に申し込んだ場合）',
+    due_date: '2028-02-29',
+    notify_offsets: [7, 0]
+  });
+  // 受付開始日と同じ日の申込は可。平年・年またぎ
+  assert.strictEqual(both('buildConfirmedReminders', p, { startDate: '2027-01-15', applyDate: '2027-01-15' })[1].due_date, '2027-02-28');
+  assert.strictEqual(both('buildConfirmedReminders', p, { startDate: '2028-12-01', applyDate: '2028-12-20' })[1].due_date, '2029-01-31');
+});
+
+test('ワイモバイル：受付開始と回収期限の type・label を混同しない', () => {
+  const p = prog(YM);
+  const rs = both('buildConfirmedReminders', p, { startDate: '2028-01-12', applyDate: '2028-01-15' });
+  const start = rs.find((r) => r.type === 'return_start');
+  const coll = rs.find((r) => r.type === 'return_collection');
+  assert.ok(start && coll);
+  assert.match(start.label, /受付開始日/);
+  assert.ok(!/回収|査定/.test(start.label));
+  assert.match(coll.label, /回収・査定完了期限/);
+  assert.ok(!/受付開始/.test(coll.label));
+  assert.notStrictEqual(start.due_date, coll.due_date);
+});
+
+test('ワイモバイル：不正な入力は空配列', () => {
+  const p = prog(YM);
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, { startDate: '2028-01-12', applyDate: '2028-01-11' }), [], '申込日が受付開始日より前');
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, { startDate: '2028-01-12', applyDate: '2028-02-30' }), [], '申込日が不正');
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, { startDate: '2028-01-12', applyDate: '2028-01' }), [], '申込日が年月');
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, { startDate: '2027-02-29' }), [], '受付開始日が不正');
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, {}), [], '受付開始日なし');
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, null), []);
+  assert.deepStrictEqual(both('buildConfirmedReminders', p, { startDate: '2028-01-12' }, 'no-such-version'), [], '存在しない版');
+  assert.strictEqual(both('buildConfirmedReminders', p, { startDate: '2028-01-12' }, 'current').length, 1, '版を指定');
+  // confirmed_dates 以外のプログラムでは作らない
+  assert.deepStrictEqual(both('buildConfirmedReminders', prog('uq_smatoku'), { startDate: '2028-01-12' }), []);
+  assert.deepStrictEqual(both('buildConfirmedReminders', prog('docomo_kaedoki'), { startDate: '2028-01-12' }), []);
+});
+
+test('通知文：回収・査定完了期限は通常の期限と同じ表示', () => {
+  const p = prog(YM);
+  const coll = plain(logic.buildConfirmedReminders(p, { startDate: '2028-01-12', applyDate: '2028-01-15' }))[1];
+  const r = Object.assign({ reminder_id: 'x', status: 'active', sent_log: [] }, coll);
+  const items = logic.selectDueToday([r], '2028-02-29', false);
+  assert.strictEqual(items.length, 1);
+  const s = logic.formatDigest(items, '2028-02-29');
+  assert.match(s, /回収・査定完了期限/);
+  assert.match(s, /今日が期限です/);
+  assert.strictEqual(logic.selectDueToday([r], '2028-02-22', false)[0].offset, 7);
+});
+
+test('calc.js と logic.js：plans.json の全プログラムで新しい関数も一致', () => {
+  const dates = ['2024-02-29', '2025-12-31', '2026-01-10', '2026-01-31', '2026-02-28', '2026-12-31', '2026-01'];
+  plans.programs.forEach((p) => {
+    dates.forEach((d) => {
+      both('buildProgramReminders', p, d);
+      both('estimateWindows', p, d);
+      both('buildConfirmedReminders', p, { startDate: d, applyDate: d.length === 10 ? logic.addDays(d, 3) : undefined });
+      assert.strictEqual(Calc.isManualOnly(p), logic.isManualOnly(p), p.code);
+      assert.strictEqual(Calc.programInputBase(p), logic.programInputBase(p), p.code);
+    });
+  });
+  assert.strictEqual(Calc.formatJpYmd('2028-01-05'), logic.formatJpYmd('2028-01-05'));
+});
+
+test('UQ 通常版の label は au のプログラムと区別できる（通知・一覧・.ics 用）', () => {
+  const ctx = require('node:vm').createContext({});
+  require('node:vm').runInContext(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'gas', 'logic.js'), 'utf8'), ctx);
+  const plans = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'data', 'plans.json'), 'utf8'));
+  const uq = plans.programs.find((x) => x.code === 'uq_smatoku');
+  const au = plans.programs.find((x) => x.code === 'au_smatoku');
+  assert.strictEqual(uq.name, au.name, '公式名は同じ');
+  const uqLabels = JSON.parse(JSON.stringify(ctx.buildProgramReminders(uq, '2026-01-15'))).map((r) => r.label);
+  uqLabels.forEach((l) => assert.ok(l.startsWith('UQ mobile・スマホトクするプログラム：'), l));
+  const auLabels = JSON.parse(JSON.stringify(ctx.buildProgramReminders(au, '2026-01-15'))).map((r) => r.label);
+  auLabels.forEach((l) => assert.ok(!uqLabels.includes(l), l));
+});

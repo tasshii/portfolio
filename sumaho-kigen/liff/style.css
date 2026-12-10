@@ -181,7 +181,7 @@ p { margin: 0 0 8px; }
 .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 
 .contract-card {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: block;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
   padding: 12px 16px; margin-bottom: 8px;
 }
@@ -343,3 +343,36 @@ input[type="radio"], input[type="checkbox"] { width: 22px; height: 22px; accent-
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+/* チェックボックス横のラベルは .field label（太字・ブロック）を打ち消す */
+.field .check-row .check-label { display: inline; font-weight: 400; margin: 0; }
+.version-choice { border: 1px solid var(--border, #d0d7de); border-radius: 10px; padding: 8px 12px; margin: 0 0 12px; }
+.version-choice legend { font-weight: 700; padding: 0 4px; }
+
+/* 端末返却：ステップ形式の登録画面 */
+.step { border: 0; padding: 0; margin: 0 0 16px; min-width: 0; }
+.step legend { font-weight: 700; margin-bottom: 6px; padding: 0; display: flex; align-items: center; gap: 8px; }
+.step-no {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 50%; background: var(--primary); color: #fff; font-size: 0.85rem;
+}
+.carrier-options { grid-template-columns: 1fr 1fr; }
+@media (min-width: 600px) { .carrier-options { grid-template-columns: repeat(3, 1fr); } }
+.radio-row-unknown { border-style: dashed; }
+.req, .opt { display: inline-block; margin-left: 6px; font-size: 0.75rem; font-weight: 700; border-radius: 999px; padding: 0 8px; vertical-align: middle; }
+.req { background: var(--danger-soft); color: var(--danger); }
+.opt { background: #eceef0; color: var(--muted); }
+.preview-row-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.estimate-box { margin-top: 12px; border: 1px dashed #8a929b; border-radius: 10px; padding: 10px 12px; background: #f7f8f9; color: var(--muted); font-size: 0.9rem; }
+.estimate-box p { margin: 0 0 4px; }
+.estimate-title { font-weight: 700; color: var(--text); }
+
+/* 登録済みの契約：申込日の追加・変更 */
+.contract-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.apply-block { margin-top: 10px; padding-top: 10px; border-top: 1px solid #e8ebee; }
+.apply-block .hint { margin: 0 0 4px; }
+.apply-current { font-weight: 700; margin: 0 0 8px; }
+.apply-form { margin-top: 10px; }
+.apply-form label { display: block; font-weight: 700; margin-bottom: 4px; }
+.field-error { color: var(--danger); font-size: 0.9rem; margin: 4px 0 0; min-height: 1em; }
+.field-error:empty { display: none; }
+.user-note { color: var(--warn-text); }

@@ -1,41 +1,53 @@
 {
   "updated_at": "2026-12-09",
   "disclaimer": "情報は2026年12月時点。必ず公式サイトで確認してください。",
+  "carriers": [
+    { "code": "docomo", "name": "ドコモ" },
+    { "code": "au", "name": "au" },
+    { "code": "softbank", "name": "ソフトバンク" },
+    { "code": "rakuten", "name": "楽天モバイル" },
+    { "code": "uq", "name": "UQ mobile" },
+    { "code": "ymobile", "name": "ワイモバイル" }
+  ],
   "programs": [
     {
       "code": "docomo_kaedoki",
       "carrier": "docomo",
       "carrier_name": "ドコモ",
       "name": "いつでもカエドキプログラム",
+      "input_base": "join_ym",
+      "input_note": "購入日ではなく、My docomo などの契約画面で確認した「プログラムの加入年月」を入力してください。加入翌月を1か月目として数えます。",
       "versions": [
         {
           "version": "2022-07",
           "effective_from": "2022-07-01",
           "effective_to": "2026-03-04",
-          "anchor": "purchase_month_as_1",
+          "anchor": "next_month_as_1",
           "windows": [
-            { "label": "残価の支払いが不要になる返却の期限", "from_month": null, "to_month": 23 }
+            { "label": "残価の扱いが変わる目安（返却手続きの最終期限ではありません）", "from_month": null, "to_month": 23, "kind": "milestone" }
           ],
-          "shipping": { "arrival": "next_month_end" },
+          "shipping": { "arrival": "next_month_end", "separate_item": true },
           "fee_max_yen": 0,
-          "notes": "【未確認】公式ページを本文で確認できていない（検索結果・報道の要約のみ）。23カ月目までに返却すると24回目（残価）の支払いが不要、返却しないと支払いが延長される、郵送は利用申込みの翌月末必着、は検索結果の要約で確認。プログラム利用料0円は「2026/3/5以降の加入から利用料が新設」という報道からの推定。effective_from（2022-07-01の提供開始）と anchor（購入月を1カ月目）は推定。別プログラム「いつでもカエドキプログラム+」はこのデータに含まない。",
+          "notes": "2026-12-10 公開前レビューの指摘で修正：基準は購入日ではなく加入年月、加入翌月を1か月目とする（公式FAQ「23か月目はいつか」PDFによる、とのレビュー指摘）。23か月目は残価の扱いが変わる目安で、返却手続きの最終期限ではない。郵送の到着期限は申込月の翌月末で、別の項目として出す。【未確認】公式ページ・PDFの本文はこの作業環境から開けず、記述は直接確認できていない。プログラム利用料0円と effective_from（2022-07-01）は推定。別プログラム「いつでもカエドキプログラム+」はこのデータに含まない。",
           "source_url": "https://www.docomo.ne.jp/campaign_event/kaedoki_program/",
-          "checked_at": "2026-12-09",
+          "source_url_faq": "https://www.docomo.ne.jp/binary/pdf/campaign_event/kaedoki_program/faq_when_will_23rd_month_since_join.pdf?ver=1745980211#page=2",
+          "checked_at": "2026-12-10",
           "verified": false
         },
         {
           "version": "2026-03",
           "effective_from": "2026-03-05",
           "effective_to": null,
-          "anchor": "purchase_month_as_1",
+          "anchor": "next_month_as_1",
           "windows": [
-            { "label": "残価の支払いが不要になる返却の期限", "from_month": null, "to_month": 23 }
+            { "label": "残価の扱いが変わる目安（返却手続きの最終期限ではありません）", "from_month": null, "to_month": 23, "kind": "milestone" }
           ],
-          "shipping": { "arrival": "next_month_end" },
+          "shipping": { "arrival": "next_month_end", "separate_item": true },
           "fee_max_yen": 22000,
-          "notes": "【未確認】公式ページを本文で確認できていない。2026/2/19発表・2026/3/5以降の個人の加入から、返却して特典を使うときに「プログラム利用料」最大22,000円（機種・容量・加入時期で異なる）、ドコモで買い替える場合は「ドコモで買替えおトク割」で免除、は検索結果（報道・ドコモ発表資料の要約）で確認。23カ月目までの返却条件と翌月末必着が改定後も同じかは未確認。anchor（購入月を1カ月目）は推定。",
+          "notes": "2026-12-10 公開前レビューの指摘で修正：基準は加入年月、加入翌月を1か月目とする（旧版と同じ数え方、とのレビュー指摘）。23か月目は残価の扱いが変わる目安で、返却手続きの最終期限ではない。郵送の到着期限は申込月の翌月末で、別の項目として出す。2026/3/5以降の加入では、返却して特典を使うときにプログラム利用料が最大22,000円かかる（検索結果の要約）。【未確認】公式ページ・PDFの本文はこの作業環境から開けず、記述は直接確認できていない。2026年3月の加入は、加入日によって旧版と新版のどちらになるかが分かれる。",
           "source_url": "https://www.docomo.ne.jp/campaign_event/kaedoki_program/",
-          "checked_at": "2026-12-09",
+          "source_url_faq": "https://www.docomo.ne.jp/binary/pdf/campaign_event/kaedoki_program/faq_when_will_23rd_month_since_join.pdf?ver=1745980211#page=2",
+          "checked_at": "2026-12-10",
           "verified": false
         }
       ]
@@ -154,6 +166,97 @@
           "notes": "【未確認】公式ページを本文で確認できていない。48回払い・25カ月目以降の返却で最大24回分が不要、は検索結果の要約で確認。数え方は解説記事（appllio）で「製品を受け取った月を1カ月目」とされ、ここでは購入月＝1カ月目として扱う（受取月と購入月がずれる場合あり）。返送期限は、解約時は申出月の翌月15日まで、乗り換え時は新製品の受取日から20日以内（公式案内の要約）。shipping は解約時の条件で入れてある。fee_max_yen 3,300円はiPhoneの事務手数料とする記事の記述からの推定。2026/12/1から故障・損傷品の扱いを変更（修理費を払って返却するか、返却せず残債を払うかを選べる）。effective_from は推定（提供開始日は未調査。早めの日付を入れてある）。",
           "source_url": "https://network.mobile.rakuten.co.jp/service/replacement-program/",
           "checked_at": "2026-12-09",
+          "verified": false
+        }
+      ]
+    },
+    {
+      "code": "uq_smatoku",
+      "carrier": "uq",
+      "carrier_name": "UQ mobile",
+      "name": "スマホトクするプログラム",
+      "label_name": "UQ mobile・スマホトクするプログラム",
+      "versions": [
+        {
+          "version": "current",
+          "effective_from": "2000-01-01",
+          "effective_to": null,
+          "effective_period_unverified": true,
+          "anchor": "purchase_month_as_1",
+          "windows": [
+            { "label": "プログラムを利用できるようになる月", "from_month": 13, "to_month": null, "show_month": true },
+            { "label": "残価の再分割前の目安（最終期限ではありません）", "from_month": null, "to_month": 25, "kind": "milestone" }
+          ],
+          "shipping": { "arrival": "unknown" },
+          "fee_max_yen": null,
+          "notes": "条件は依頼者の指示による。公式ページは未確認。適用期間は未確認。effective_from（2000-01-01）は期間で絞り込まないための技術的な値で、事実ではない。購入月を1か月目として数える。郵送の到着日は推測しない。申込・回収方法別の期限は契約画面・キャリアの案内で確認。",
+          "user_note": "条件や期限は変わることがあります。申込・回収の方法や期限は、必ず契約画面と UQ mobile の公式案内で確認してください。",
+          "source_url": "https://www.uqwimax.jp/mobile/support/faq/pages/pg00002526.html",
+          "checked_at": null,
+          "verified": false
+        }
+      ]
+    },
+    {
+      "code": "uq_smatoku_plus",
+      "carrier": "uq",
+      "carrier_name": "UQ mobile",
+      "name": "スマホトクするプログラム＋ for UQ mobile",
+      "versions": [
+        {
+          "version": "current",
+          "effective_from": "2000-01-01",
+          "effective_to": null,
+          "effective_period_unverified": true,
+          "anchor": "purchase_month_as_1",
+          "windows": [
+            { "label": "プログラムを利用できるようになる月", "from_month": 13, "to_month": null, "show_month": true },
+            { "label": "残価の再分割前の目安（最終期限ではありません）", "from_month": null, "to_month": 25, "kind": "milestone" }
+          ],
+          "shipping": { "arrival": "unknown" },
+          "fee_max_yen": null,
+          "notes": "条件は依頼者の指示による。公式ページは未確認。適用期間は未確認。effective_from（2000-01-01）は期間で絞り込まないための技術的な値で、事実ではない。購入月を1か月目として数える。郵送の到着日は推測しない。申込・回収方法別の期限は契約画面・キャリアの案内で確認。",
+          "user_note": "条件や期限は変わることがあります。申込・回収の方法や期限は、必ず契約画面と UQ mobile の公式案内で確認してください。",
+          "source_url": "https://www.uqwimax.jp/mobile/plan/discount/tokusuru-program-plus/",
+          "checked_at": null,
+          "verified": false
+        }
+      ]
+    },
+    {
+      "code": "uq_kaetoku",
+      "carrier": "uq",
+      "carrier_name": "UQ mobile",
+      "name": "かえトクプログラム（旧）",
+      "manual_only": true,
+      "manual_note": "計算は行いません。契約画面で確認した日付を手入力してください。",
+      "notes": "条件は依頼者の指示による。公式ページは未確認。",
+      "versions": []
+    },
+    {
+      "code": "ymobile_shintoku_a",
+      "carrier": "ymobile",
+      "carrier_name": "ワイモバイル",
+      "name": "新トクするサポート（A）",
+      "input_base": "confirmed_dates",
+      "input_note": "My Y!mobile に表示されている「特典の受付開始日」を入力してください。返却を申し込む日が決まっていれば、その日も入力すると回収・査定完了期限を計算します。",
+      "versions": [
+        {
+          "version": "current",
+          "effective_from": "2000-01-01",
+          "effective_to": null,
+          "effective_period_unverified": true,
+          "anchor": "purchase_month_as_1",
+          "windows": [
+            { "label": "受付開始の基本（購入日が属する請求月を1か月目とした25か月目）", "from_month": 25, "to_month": null, "kind": "estimate_only" }
+          ],
+          "confirmed": { "start_label": "特典の受付開始日（My Y!mobileで確認した日）", "apply_arrival": "next_month_end" },
+          "shipping": { "arrival": "unknown" },
+          "fee_max_yen": null,
+          "notes": "条件は依頼者の指示による。公式ページは未確認。適用期間は未確認。effective_from（2000-01-01）は期間で絞り込まないための技術的な値で、事実ではない。期限は My Y!mobile で確認した受付開始日（と申込日）から計算する。請求月の区切り（締め日）は未確認のため、目安は暦月で数えた参考値。通知・カレンダーには使わない。",
+          "user_note": "正式な受付開始日は My Y!mobile で確認してください。購入日から数えた目安は参考で、通知やカレンダーには使いません。",
+          "source_url": "https://www.ymobile.jp/lineup/tokusuru-support/",
+          "checked_at": null,
           "verified": false
         }
       ]

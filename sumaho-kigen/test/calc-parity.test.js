@@ -36,6 +36,8 @@ function datesFor(program) {
       set.add(logic.addDays(v.effective_to, 1));
     }
   });
+  // 加入年月（YYYY-MM）で計算するプログラム（input_base: join_ym）のために、各日付の年月も加える
+  [...set].forEach((d) => set.add(d.slice(0, 7)));
   return [...set].sort();
 }
 
@@ -43,7 +45,7 @@ test('liff/calc.js から Calc を読み込める', () => {
   assert.ok(Calc, 'liff/calc.js を読み込めない');
 });
 
-test('Calc と logic.js: 全プログラム × 複数の購入日で buildProgramReminders が一致', { skip: !Calc }, () => {
+test('Calc と logic.js: 全プログラム × 複数の購入日・加入年月で buildProgramReminders が一致', { skip: !Calc }, () => {
   plans.programs.forEach((p) => {
     datesFor(p).forEach((d) => {
       assert.deepStrictEqual(plain(Calc.buildProgramReminders(p, d)), plain(logic.buildProgramReminders(p, d)), p.code + ' @' + d);

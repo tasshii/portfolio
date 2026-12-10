@@ -44,19 +44,51 @@
     throw new Error('unknown anchor: ' + anchor);
   }
 
-  // effective_from ≦ 加入日 ≦ effective_to（両端を含む。null は上限なし）。
-  // 複数当てはまるときは effective_from が最も新しい版。
-  function findVersion(program, purchaseDate) {
+  // 期限計算の基準：'join_ym'＝加入年月（YYYY-MM）、'confirmed_dates'＝契約画面で確認した日付、それ以外＝購入日（YYYY-MM-DD）
+  function programInputBase(program) {
+    var b = program && program.input_base;
+    return b === 'join_ym' || b === 'confirmed_dates' ? b : 'purchase_date';
+  }
+  // 計算を行わず、確認した日付の手入力だけを案内するプログラムか
+  function isManualOnly(program) {
+    return !!(program && program.manual_only === true);
+  }
+  function isValidProgramBase(program, base) {
+    return programInputBase(program) === 'join_ym' ? isYm(base) : isYmd(base);
+  }
+
+  // 日付なら effective_from ≦ 日付 ≦ effective_to（両端を含む。null は上限なし）。
+  // 年月なら、その月と適用期間が1日でも重なる版。effective_from が新しい順に返す。
+  function findVersionCandidates(program, base) {
     var vs = (program && program.versions) || [];
-    var best = null;
+    var ym = isYm(base);
+    if (!ym && !isYmd(base)) return [];
+    var out = [];
     for (var i = 0; i < vs.length; i++) {
       var v = vs[i];
       if (!v || !v.effective_from) continue;
-      if (purchaseDate < v.effective_from) continue;
-      if (v.effective_to && purchaseDate > v.effective_to) continue;
-      if (!best || v.effective_from > best.effective_from) best = v;
+      if (ym) {
+        if (base < v.effective_from.slice(0, 7)) continue;
+        if (v.effective_to && base > v.effective_to.slice(0, 7)) continue;
+      } else {
+        if (base < v.effective_from) continue;
+        if (v.effective_to && base > v.effective_to) continue;
+      }
+      out.push(v);
     }
-    return best;
+    out.sort(function (a, b) { return a.effective_from < b.effective_from ? 1 : a.effective_from > b.effective_from ? -1 : 0; });
+    return out;
+  }
+  function findVersion(program, base) {
+    return findVersionCandidates(program, base)[0] || null;
+  }
+
+  // 版を決める（gas/logic.js の pickVersion と同じ）
+  function pickVersion(program, base, versionCode) {
+    var cands = findVersionCandidates(program, base);
+    if (versionCode == null || versionCode === '') return cands[0] || null;
+    for (var i = 0; i < cands.length; i++) if (cands[i].version === versionCode) return cands[i];
+    return null;
   }
 
   var SHIPPING_SUFFIX = {
@@ -64,32 +96,153 @@
     next_month_15: '（郵送は申込の翌月15日必着）'
   };
 
-  // to_month があれば to_month を優先（return）。from_month だけなら return_start。
-  function buildProgramReminders(program, purchaseDate) {
-    var v = findVersion(program, purchaseDate);
+  function formatJpYmd(s) {
+    return Number(s.slice(0, 4)) + '年' + Number(s.slice(5, 7)) + '月' + Number(s.slice(8, 10)) + '日';
+  }
+  function formatJpYm(ym) {
+    return Number(ym.slice(0, 4)) + '年' + Number(ym.slice(5, 7)) + '月';
+  }
+  function shippingArrivalDate(applyYm, arrival) {
+    if (arrival === 'next_month_end') return lastDayOfMonth(addMonthsYm(applyYm, 1));
+    if (arrival === 'next_month_15') return addMonthsYm(applyYm, 1) + '-15';
+    return null;
+  }
+
+  // gas/logic.js の buildProgramReminders と同じ規則（説明はそちらを参照）
+  function buildProgramReminders(program, base, versionCode) {
+    if (isManualOnly(program) || programInputBase(program) === 'confirmed_dates') return [];
+    if (!isValidProgramBase(program, base)) return [];
+    var v = pickVersion(program, base, versionCode);
     if (!v) return [];
-    var ym = purchaseDate.slice(0, 7);
+    var baseYm = base.slice(0, 7);
     var arrival = v.shipping && v.shipping.arrival;
+    var separate = !!(v.shipping && v.shipping.separate_item);
     var out = [];
     (v.windows || []).forEach(function (w) {
+      var prefix = (program.label_name || program.name) + '：';
+      if (w.kind === 'estimate_only') return; // 表示専用（estimateWindows）
       if (w.to_month != null) {
-        out.push({
-          type: 'return',
-          label: program.name + '：' + w.label + (SHIPPING_SUFFIX[arrival] || ''),
-          due_date: lastDayOfMonth(monthIndexToYm(ym, w.to_month, v.anchor)),
-          notify_offsets: [30, 7, 0]
-        });
+        var ym = monthIndexToYm(baseYm, w.to_month, v.anchor);
+        if (w.kind === 'milestone') {
+          out.push({
+            type: 'return_milestone',
+            label: prefix + w.to_month + 'か月目（' + formatJpYm(ym) + '）＝' + w.label,
+            due_date: lastDayOfMonth(ym),
+            notify_offsets: [30, 7, 0]
+          });
+        } else {
+          out.push({
+            type: 'return',
+            label: prefix + w.label + (separate ? '' : (SHIPPING_SUFFIX[arrival] || '')),
+            due_date: lastDayOfMonth(ym),
+            notify_offsets: [30, 7, 0]
+          });
+        }
+        var arrivalDate = separate ? shippingArrivalDate(ym, arrival) : null;
+        if (arrivalDate) {
+          out.push({
+            type: 'return_shipping',
+            label: prefix + '郵送返却の到着期限（' + formatJpYm(ym) + 'に返却を申し込んだ場合）',
+            due_date: arrivalDate,
+            notify_offsets: [7, 0]
+          });
+        }
       } else if (w.from_month != null) {
+        var startYm = monthIndexToYm(baseYm, w.from_month, v.anchor);
         out.push({
           type: 'return_start',
-          label: program.name + '：' + w.label,
-          due_date: firstDayOfMonth(monthIndexToYm(ym, w.from_month, v.anchor)),
+          label: w.show_month
+            ? prefix + w.from_month + 'か月目（' + formatJpYm(startYm) + '）＝' + w.label
+            : prefix + w.label,
+          due_date: firstDayOfMonth(startYm),
           notify_offsets: [0]
         });
       }
     });
     return out;
   }
+
+  // gas/logic.js の estimateWindows と同じ（表示専用の目安 [{label, n, ym}]）
+  function estimateWindows(program, purchaseDate, versionCode) {
+    if (isManualOnly(program) || !isYmd(purchaseDate)) return [];
+    var v = pickVersion(program, purchaseDate, versionCode);
+    if (!v) return [];
+    var out = [];
+    (v.windows || []).forEach(function (w) {
+      if (w.kind !== 'estimate_only') return;
+      var n = w.from_month != null ? w.from_month : w.to_month;
+      if (n == null) return;
+      out.push({ label: w.label, n: n, ym: monthIndexToYm(purchaseDate.slice(0, 7), n, v.anchor) });
+    });
+    return out;
+  }
+
+  function confirmedVersion(program, baseDate, versionCode) {
+    var vs = (program && program.versions) || [];
+    if (versionCode != null && versionCode !== '') {
+      for (var i = 0; i < vs.length; i++) if (vs[i] && vs[i].version === versionCode) return vs[i];
+      return null;
+    }
+    return findVersion(program, baseDate);
+  }
+
+  // gas/logic.js の buildConfirmedReminders と同じ規則（説明はそちらを参照）
+  function buildConfirmedReminders(program, dates, versionCode) {
+    if (isManualOnly(program) || programInputBase(program) !== 'confirmed_dates') return [];
+    var startDate = dates && dates.startDate;
+    var applyDate = dates && dates.applyDate;
+    if (!isYmd(startDate)) return [];
+    var hasApply = applyDate != null && applyDate !== '';
+    if (hasApply && (!isYmd(applyDate) || applyDate < startDate)) return [];
+    var v = confirmedVersion(program, startDate, versionCode);
+    var confirmed = (v && v.confirmed) || program.confirmed;
+    if (!confirmed || !confirmed.start_label) return [];
+    var prefix = (program.label_name || program.name) + '：';
+    var out = [{ type: 'return_start', label: prefix + confirmed.start_label, due_date: startDate, notify_offsets: [7, 0] }];
+    if (hasApply) {
+      var due = shippingArrivalDate(applyDate.slice(0, 7), confirmed.apply_arrival);
+      if (due) {
+        out.push({
+          type: 'return_collection',
+          label: prefix + '回収・査定完了期限（' + formatJpYmd(applyDate) + 'に申し込んだ場合）',
+          due_date: due,
+          notify_offsets: [7, 0]
+        });
+      }
+    }
+    return out;
+  }
+  // gas/logic.js の findSameConfirmedContract と同じ（同じ端末の confirmed_dates の登録を探す。購入日が両方あって違えば別の端末）
+  function findSameConfirmedContract(contracts, reminders, programCode, startDate, purchaseDate) {
+    var starts = {};
+    (reminders || []).forEach(function (r) {
+      if (r && r.type === 'return_start' && r.due_date === startDate && r.contract_id) starts[r.contract_id] = true;
+    });
+    var best = null;
+    (contracts || []).forEach(function (c) {
+      if (!c || c.program_code !== programCode || !starts[c.contract_id]) return;
+      if (purchaseDate && c.purchase_date && c.purchase_date !== purchaseDate) return;
+      if (!best || String(c.created_at || '') < String(best.created_at || '')) best = c;
+    });
+    return best;
+  }
+
+  // gas/logic.js の planApplyDate と同じ（回収・査定完了期限を add / update / none のどれにするか）
+  function planApplyDate(program, startDate, applyDate, existingCollection, versionCode) {
+    var built = buildConfirmedReminders(program, { startDate: startDate, applyDate: applyDate }, versionCode);
+    var coll = null;
+    for (var i = 0; i < built.length; i++) if (built[i].type === 'return_collection') coll = built[i];
+    if (!coll) return { action: 'none', fields: null };
+    var fields = { type: coll.type, label: coll.label, due_date: coll.due_date, notify_offsets: coll.notify_offsets };
+    if (!existingCollection) return { action: 'add', fields: fields };
+    if (existingCollection.label === fields.label && existingCollection.due_date === fields.due_date) {
+      return { action: 'none', fields: fields };
+    }
+    fields.sent_log = [];
+    fields.status = 'active';
+    return { action: 'update', fields: fields };
+  }
+
   function buildOptionReminder(o) {
     return { type: 'option_cancel', label: '「' + o.name + '」の無料期間の終了日', due_date: o.freeUntil, notify_offsets: [3, 0] };
   }
@@ -103,7 +256,11 @@
   var Calc = {
     isYmd: isYmd, isYm: isYm, addDays: addDays, daysBetween: daysBetween, addMonthsYm: addMonthsYm,
     lastDayOfMonth: lastDayOfMonth, firstDayOfMonth: firstDayOfMonth, todayTokyo: todayTokyo,
-    monthIndexToYm: monthIndexToYm, findVersion: findVersion, buildProgramReminders: buildProgramReminders,
+    monthIndexToYm: monthIndexToYm, findVersion: findVersion, findVersionCandidates: findVersionCandidates, pickVersion: pickVersion,
+    programInputBase: programInputBase, isManualOnly: isManualOnly, isValidProgramBase: isValidProgramBase, formatJpYm: formatJpYm,
+    formatJpYmd: formatJpYmd, estimateWindows: estimateWindows, buildConfirmedReminders: buildConfirmedReminders,
+    findSameConfirmedContract: findSameConfirmedContract, planApplyDate: planApplyDate,
+    shippingArrivalDate: shippingArrivalDate, buildProgramReminders: buildProgramReminders,
     buildOptionReminder: buildOptionReminder, buildDiscountReminder: buildDiscountReminder,
     buildCustomReminder: buildCustomReminder
   };

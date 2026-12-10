@@ -69,17 +69,42 @@ sumaho-kigen/
 ```
 - `shipping.arrival` は `next_month_end`（申込の翌月末必着）、`next_month_15`（翌月15日必着）、`unknown` のいずれか。
 - `verified: false` の版は、画面に「要確認」と出す。
+- プログラムに `input_base: "join_ym"` があるときは、購入日ではなく、契約画面で確認した**加入年月（YYYY-MM）**を基準にする（2026-12-10〜 ドコモ通常版「いつでもカエドキプログラム」）。`input_note` は入力欄の説明文。加入年月がない・確認できないときは推定で計算せず、確認した日付を自由入力（custom）で登録してもらう。
+- ウィンドウの `kind: "milestone"` は「その月が目安」という意味で、返却手続きの最終期限ではない（type: return_milestone。label は「{n}か月目（YYYY年M月）＝{window.label}」）。
+- `shipping.separate_item: true` のときは、郵送の必着条件を label に付けず、「その月に申し込んだ場合の郵送の到着期限」を type: return_shipping の別項目にする（next_month_end → 申込月の翌月末、next_month_15 → 翌月15日。notify_offsets は [7, 0]）。
+- 年月で計算する月に版の切り替えがある（候補が2つ以上）ときは、推定で選ばず、利用者に加入日の期間を選んでもらう。
 - `affiliate_links` の url が空なら、そのリンクは表示しない（ASPの審査が通るまでは空）。
+- トップレベルの `carriers`：`[{code, name}]`。キャリア選択の表示順（docomo, au, softbank, rakuten, uq, ymobile）。各プログラムの `carrier` / `carrier_name` はここの `code` / `name` と一致させる。
+- 2026-12-10 追加（UQ mobile・ワイモバイル。条件は依頼者の指示によるもので、公式ページは未確認。verified はすべて false）：
+  - 版の `effective_period_unverified: true`：適用期間が未確認。`effective_from: "2000-01-01"` / `effective_to: null` は期間で絞り込まないための技術的な値で、事実ではない。
+  - ウィンドウの `show_month: true`（from_month のウィンドウ）：label を「{program.name}：{n}か月目（YYYY年M月）＝{window.label}」にする。
+  - ウィンドウの `kind: "estimate_only"`：表示専用の目安。reminder は作らない（保存・通知・カレンダーに使わない）。`estimateWindows` で `[{label, n, ym}]` を得る。
+  - プログラムの `manual_only: true` と `manual_note`：計算しない（versions は []）。画面は manual_note を出し、確認した日付を自由入力（custom）で登録してもらう。API の addContract は `MANUAL_ONLY` を返す。
+  - プログラムの `input_base: "confirmed_dates"`：購入日から期限を計算せず、契約画面で確認した日付（特典の受付開始日・返却の申込日）から作る。版の `confirmed: {start_label, apply_arrival}` を使う（apply_arrival は shipping.arrival と同じ値）。
+  - 該当：`uq_smatoku` / `uq_smatoku_plus`（13か月目＝利用できるようになる月、25か月目＝残価の再分割前の目安。郵送の到着日は推測しない＝arrival: unknown）、`uq_kaetoku`（manual_only）、`ymobile_shintoku_a`（confirmed_dates。25か月目は estimate_only の目安で、請求月の締め日が未確認のため暦月で数えた参考値）。
+  - source_url は依頼者（公開前レビュー）が示した公式ページの URL。この作業環境からは開けず未確認のため、checked_at は null・verified は false（findStaleVersions は checked_at がない版を毎月作者に知らせる）。
 
 ## 期限計算（gas/logic.js、純粋関数）
 以下をグローバル関数として定義する（Apps Script でも Node の `vm` でも読めるよう、`module.exports` は `if (typeof module !== 'undefined')` で囲む）。
 
 - `monthIndexToYm(purchaseYm, n, anchor)` → `YYYY-MM`
 - `findVersion(program, purchaseDate)` → 加入日（`YYYY-MM-DD`）に当てはまる version、なければ null
-- `buildProgramReminders(program, purchaseDate)` → reminder の配列（id は付けない）
+- `buildProgramReminders(program, base, versionCode?)` → reminder の配列（id は付けない）。base は `input_base` に従い、加入年月（YYYY-MM）か購入日（YYYY-MM-DD）。形式が違えば空配列。versionCode を渡すと、候補の中からその版で計算する（候補にない版なら空配列）
+- `findVersionCandidates(program, base)` / `pickVersion(program, base, versionCode)` / `shippingArrivalDate(applyYm, arrival)`
   - `to_month` があるウィンドウ：`due_date` = その月の末日、`type: "return"`、label「{program.name}：{window.label}」＋郵送条件（next_month_end→「（郵送は申込の翌月末必着）」、next_month_15→「（郵送は申込の翌月15日必着）」）、`notify_offsets: [30, 7, 0]`
   - `from_month` だけのウィンドウ：`due_date` = その月の1日、`type: "return_start"`、label「{program.name}：{window.label}」、`notify_offsets: [0]`
   - 版が見つからない場合は空配列を返す。呼び出し側（UI）が日付の手入力に切り替える
+- manual_only のプログラムと input_base: confirmed_dates のプログラムでは `buildProgramReminders` は空配列。kind: estimate_only のウィンドウはスキップする
+- `programInputBase(program)` → `'join_ym'` / `'confirmed_dates'` / `'purchase_date'`。`isManualOnly(program)` → boolean
+- `estimateWindows(program, purchaseDate, versionCode?)` → estimate_only のウィンドウの目安 `[{label, n, ym}]`（表示専用）
+- `buildConfirmedReminders(program, {startDate, applyDate}, versionCode?)`（confirmed_dates のプログラムだけ。それ以外は空配列）
+  - `{type: "return_start", label: "{name}：{confirmed.start_label}", due_date: startDate, notify_offsets: [7, 0]}`
+  - applyDate があれば `{type: "return_collection", label: "{name}：回収・査定完了期限（YYYY年M月D日に申し込んだ場合）", due_date: 申込月の翌月末（confirmed.apply_arrival）, notify_offsets: [7, 0]}` も返す
+  - startDate が不正、applyDate が不正または startDate より前なら空配列
+  - 通知文では return_collection は通常の期限と同じ表示（「今日が期限です」「あと◯日」）
+- `findSameConfirmedContract(contracts, reminders, programCode, startDate, purchaseDate?)` → 同じ端末の契約（複数なら created_at が最も古いもの）、なければ null。purchaseDate と contract.purchase_date が両方あって違えば対象外
+- `planApplyDate(program, startDate, applyDate, existingCollection, versionCode?)` → `{action: 'add'|'update'|'none', fields}`。回収・査定完了期限を作れないときは `{action: 'none', fields: null}`
+- `liff/calc.js` は上の関数を同じ規則・同じ結果で持つ（test/calc-parity.test.js・test/uq-ymobile.test.js で突き合わせる）
 - `buildOptionReminder({name, freeUntil})` → `type: "option_cancel"`、`due_date = freeUntil`、`notify_offsets: [3, 0]`
 - `buildDiscountReminder({name, endYm})` → `type: "discount_end"`、`due_date` = 終了月の1日、`notify_offsets: [30, 0]`
 - option の label は `「{name}」の無料期間の終了日`、discount は `「{name}」の割引の終了月`
@@ -112,7 +137,8 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
 | action | 入力 | 出力 data |
 |---|---|---|
 | `getState` | – | `{notifyEnabled, contracts:[...], reminders:[...]}` |
-| `addContract` | `{carrier, programCode, purchaseDate}` | `{contract, reminders}`。版が見つからなければ `ok:false, error:"NO_VERSION"` |
+| `addContract` | `{carrier, programCode, purchaseDate}`（`input_base: join_ym` のプログラムは `{carrier, programCode, joinYm, version?}`） | `{contract, reminders}`。版が見つからなければ `NO_VERSION`、加入年月が必要なのに無ければ `NEED_JOIN_YM`、候補の版が2つ以上で version が無い・候補外なら `NEED_VERSION`。join_ym のとき contracts.purchase_date には YYYY-MM を保存する。manual_only のプログラムは `MANUAL_ONLY`。`input_base: confirmed_dates` のプログラムは `{carrier, programCode, startDate, applyDate?, purchaseDate?, version?}`：startDate がなければ `NEED_CONFIRMED_DATE`、applyDate は startDate 以降、purchaseDate は未来でない正しい日付（不正なら `BAD_REQUEST`）。版は `pickVersion(program, purchaseDate \|\| startDate, version)`、reminders は buildConfirmedReminders、contracts.purchase_date は purchaseDate（なければ空文字）。**同じ端末**（同じユーザー・同じ program_code・return_start の due_date が同じ受付開始日。ただし新しい入力の purchaseDate と既存の contract.purchase_date がどちらも空でなく違うときは別の端末。`findSameConfirmedContract`）の登録があれば新しい契約は作らず、applyDate があれば setApplyDate と同じ処理をして `{contract, reminders, merged: true}`、なければ既存をそのまま `merged: true` で返す（purchaseDate・version は既存のまま） |
+| `setApplyDate` | `{contractId, applyDate}` | `{contract, reminders}`（その契約の reminders）。本人の契約でない・confirmed_dates のプログラムでない・return_start がなければ `NOT_FOUND`。applyDate が不正・受付開始日より前なら `BAD_REQUEST`。`planApplyDate` に従い、回収・査定完了期限（return_collection）を追加（add）、内容が同じなら何もしない（none。sent_log を保持）、違えば同じ行を更新（update。sent_log は []、status は active に戻す）。保存前に NOT_FRIEND の確認を行う。受付開始日の reminder だけを消した登録は NOT_FOUND になるので、端末プログラムごと削除して登録し直す。addContract（confirmed_dates）と setApplyDate は、友だち確認（UrlFetch）をロックの外で先に済ませ、同じ端末を探すところから書き込むところまでを1つの `withLock_`（再入可能）の中で行う |
 | `addReminder` | `{kind:"option"\|"discount"\|"custom", name/label, freeUntil/endYm/dueDate}` | `{reminder}` |
 
 `addContract` と `addReminder` は、保存の前にサーバー側でプロフィール API（`GET /v2/bot/profile/{userId}`）を呼び、404（友だちでない・ブロック中）なら `ok:false, error:"NOT_FRIEND"` を返して保存しない。これで「データがある人は必ず友だち」が成り立つ。getState / setNotify などでは呼ばない。

@@ -103,6 +103,12 @@ function readAll_(name) {
   return out;
 }
 
+/** シートの行数（グリッド）が lastRow 行に足りなければ、下に行を足す（getRange がはみ出して失敗しないように） */
+function ensureRows_(sh, lastRow) {
+  var max = sh.getMaxRows();
+  if (lastRow > max) sh.insertRowsAfter(max, lastRow - max);
+}
+
 function toRow_(name, obj) {
   return STORE_SHEETS[name].map(function (c) { return valueToCell_(c, obj[c]); });
 }
@@ -112,6 +118,7 @@ function appendAll_(name, objs) {
   var sh = sheet_(name);
   var cols = STORE_SHEETS[name];
   var start = sh.getLastRow() + 1;
+  ensureRows_(sh, start + objs.length - 1);
   var range = sh.getRange(start, 1, objs.length, cols.length);
   range.setNumberFormat('@');
   range.setValues(objs.map(function (o) { return toRow_(name, o); }));
@@ -122,7 +129,12 @@ function updateRow_(name, obj) {
   sheet_(name).getRange(obj._row, 1, 1, cols.length).setValues([toRow_(name, obj)]);
 }
 
-/** shouldRemove が true を返した行を消す（残りを詰めて書き直す）。消した件数を返す */
+/**
+ * shouldRemove が true を返した行を消す（残りを詰めて書き直す）。消した件数を返す。
+ * 2行目から最後の行までを、残す行＋空の行で1回で書き直す。
+ * （先に全部消してから書く順番だと、途中で失敗したときに全員のデータがなくなる。
+ *   書き込みを2回に分けると、間で失敗したときに行が二重に残る）
+ */
 function removeWhere_(name, shouldRemove) {
   var rows = readAll_(name);
   var keep = rows.filter(function (r) { return !shouldRemove(r); });
@@ -131,12 +143,13 @@ function removeWhere_(name, shouldRemove) {
   var sh = sheet_(name);
   var cols = STORE_SHEETS[name];
   var last = sh.getLastRow();
-  if (last > 1) sh.getRange(2, 1, last - 1, cols.length).clearContent();
-  if (keep.length) {
-    var range = sh.getRange(2, 1, keep.length, cols.length);
-    range.setNumberFormat('@');
-    range.setValues(keep.map(function (o) { return toRow_(name, o); }));
-  }
+  var height = last - 1;
+  var blank = cols.map(function () { return ''; });
+  var values = keep.map(function (o) { return toRow_(name, o); });
+  while (values.length < height) values.push(blank.slice());
+  var range = sh.getRange(2, 1, height, cols.length);
+  range.setNumberFormat('@');
+  range.setValues(values);
   return removed;
 }
 
@@ -284,9 +297,9 @@ function updateReminderFields(userId, reminderId, fields) {
 
 function deleteContractData(userId, contractId) {
   return withLock_(function () {
-    var n = removeWhere_('contracts', function (r) { return r.line_user_id === userId && r.contract_id === contractId; });
+    // 先に reminders を消す（途中で失敗しても、消したはずの契約の通知が残らないように）
     removeWhere_('reminders', function (r) { return r.line_user_id === userId && r.contract_id === contractId; });
-    return n;
+    return removeWhere_('contracts', function (r) { return r.line_user_id === userId && r.contract_id === contractId; });
   });
 }
 
@@ -358,4 +371,69 @@ function addSendCount(month, n) {
     appendAll_('send_log', [{ month: month, count: n }]);
     return n;
   });
+}
+
+// ---------- バックアップ ----------
+
+/**
+ * 4つのシートを、同じスプレッドシートの中の非表示シート（bk0_users など）に丸ごと写す。
+ * 置き場所は日ごとに 0→1→2 と回して上書きするので、直近3日分が残る（logic.js の backupSlot）。
+ * いつのバックアップかは Script Properties の BACKUP_SLOT_0〜2 に日付で残す（書き終わってから記録する）。
+ * ロックはシート1枚ごとに取る（アプリの操作を長く待たせないため）。
+ * 戻し方は docs/SETUP.md の「データを戻すとき」を参照。
+ */
+function backupSheets(todayStr) {
+  var slot = backupSlot(todayStr);
+  var props = PropertiesService.getScriptProperties();
+  props.deleteProperty('BACKUP_SLOT_' + slot);
+  Object.keys(STORE_SHEETS).forEach(function (name) {
+    withLock_(function () {
+      var cols = STORE_SHEETS[name];
+      var src = sheet_(name);
+      var last = src.getLastRow();
+      var values = last >= 1 ? src.getRange(1, 1, last, cols.length).getValues() : [cols];
+      var bk = backupSheet_(slot, name);
+      bk.clearContents();
+      ensureRows_(bk, values.length);
+      var range = bk.getRange(1, 1, values.length, cols.length);
+      range.setNumberFormat('@');
+      range.setValues(values);
+    });
+  });
+  props.setProperty('BACKUP_SLOT_' + slot, todayStr);
+  return slot;
+}
+
+function backupSheet_(slot, name) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var bkName = 'bk' + slot + '_' + name;
+  var bk = ss.getSheetByName(bkName) || ss.insertSheet(bkName);
+  if (!bk.isSheetHidden()) bk.hideSheet();
+  return bk;
+}
+
+/**
+ * 3日より古いバックアップ（と、書きかけで日付のないバックアップ）の中身を消す。
+ * バックアップが失敗し続けても、削除されたデータが写しに残り続けないように、毎日呼ぶ。消した置き場所の番号を返す
+ */
+function clearStaleBackups(todayStr) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var props = PropertiesService.getScriptProperties();
+  var cleared = [];
+  for (var slot = 0; slot < BACKUP_SLOTS; slot++) {
+    var date = props.getProperty('BACKUP_SLOT_' + slot);
+    var stale = !date || !isValidDateStr(date) || daysBetween(date, todayStr) > BACKUP_SLOTS - 1;
+    if (!stale) continue;
+    var any = false;
+    Object.keys(STORE_SHEETS).forEach(function (name) {
+      var bk = ss.getSheetByName('bk' + slot + '_' + name);
+      if (bk && bk.getLastRow() > 0) {
+        bk.clearContents();
+        any = true;
+      }
+    });
+    if (date) props.deleteProperty('BACKUP_SLOT_' + slot);
+    if (any) cleared.push(slot);
+  }
+  return cleared;
 }

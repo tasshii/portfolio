@@ -76,6 +76,8 @@ function makeEnv() {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(root, 'gas', 'logic.js'), 'utf8'), ctx, { filename: 'logic.js' });
   vm.runInContext(fs.readFileSync(path.join(root, 'gas', 'api.js'), 'utf8'), ctx, { filename: 'api.js' });
+  // IDトークンの手元の確認とキャッシュ（notify-hardening.test.js で確かめている）は飛ばし、上の verifyIdToken だけを使う
+  ctx.verifyIdTokenCached_ = (t) => ctx.verifyIdToken(t);
   const api = (tok, body) => plain(ctx.handleApi(Object.assign({ idToken: tok }, body)));
   return { ctx, db, api, lockLog };
 }

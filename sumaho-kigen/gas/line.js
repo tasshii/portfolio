@@ -21,10 +21,14 @@ function textMessages_(text) {
   });
 }
 
-/** push。成功なら true */
-function pushText(userId, text) {
+/**
+ * push。成功なら true。
+ * retryKey（UUID）を渡すと X-Line-Retry-Key に使う。同じキーで2回目を送ると LINE は 409 を返して送らないので、
+ * 409 は「すでに届いている」として true を返す（毎日の通知のやり直しで二重に届かないように）。
+ */
+function pushText(userId, text, retryKey) {
   var headers = lineHeaders_();
-  headers['X-Line-Retry-Key'] = Utilities.getUuid();
+  headers['X-Line-Retry-Key'] = retryKey || Utilities.getUuid();
   var res = UrlFetchApp.fetch(LINE_API + '/v2/bot/message/push', {
     method: 'post',
     contentType: 'application/json',
@@ -33,6 +37,10 @@ function pushText(userId, text) {
     muteHttpExceptions: true
   });
   var code = res.getResponseCode();
+  if (code === 409 && retryKey) {
+    console.log('push already accepted (retry key): user=' + userId);
+    return true;
+  }
   if (code !== 200) {
     console.error('push failed: user=' + userId + ' HTTP ' + code + ' ' + safeBody_(res));
     return false;

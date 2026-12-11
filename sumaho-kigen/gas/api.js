@@ -6,6 +6,16 @@
 var API_MAX_REMINDERS_PER_USER = 100;
 var API_MAX_LABEL_LENGTH = 100;
 
+// 回数制限（CacheService で数える。GAS の UrlFetch の1日の上限（無料アカウントで約2万回）を使い切られないように）
+// - IDトークンは、形・宛先（aud）・発行元（iss）・期限（exp）を先に手元で確かめ、確認済みのトークンは期限までキャッシュする。
+//   キャッシュにないトークンを LINE に確かめに行く（UrlFetch）回数は、全員の合計で1分60回・1時間400回まで
+//   （1日に最大9,600回。毎日の通知や Webhook の返信の分を残すため）
+// - 確認したあとは、1人あたり1分30回・1時間300回まで
+var API_VERIFY_PER_MINUTE = 60;
+var API_VERIFY_PER_HOUR = 400;
+var API_RATE_USER_PER_MINUTE = 30;    // 画面の普通の操作は1分に数回
+var API_RATE_USER_PER_HOUR = 300;
+
 function apiError_(code) {
   var e = new Error(code);
   e.apiCode = code;
@@ -17,14 +27,92 @@ function handleApi(body) {
     if (!body || typeof body !== 'object' || typeof body.action !== 'string') throw apiError_('BAD_REQUEST');
     if (!Object.prototype.hasOwnProperty.call(API_HANDLERS, body.action)) throw apiError_('UNKNOWN_ACTION');
     var handler = API_HANDLERS[body.action];
-    var userId = verifyIdToken(body.idToken);
+    var nowMs = Date.now();
+    var userId = verifyIdTokenCached_(body.idToken, nowMs);
     if (!userId) throw apiError_('INVALID_TOKEN');
+    if (!takeApiRate_('u_' + userId, API_RATE_USER_PER_MINUTE, 60000, nowMs) ||
+        !takeApiRate_('uh_' + userId, API_RATE_USER_PER_HOUR, 3600000, nowMs)) throw apiError_('RATE_LIMITED');
     upsertUser(userId);
     return { ok: true, data: handler(userId, body) };
   } catch (err) {
     if (err && err.apiCode) return { ok: false, error: err.apiCode };
     console.error('api error: action=' + (body && body.action) + ' ' + (err && err.stack ? err.stack : err));
+    try {
+      alertAdmin_('api_error', todayJst_(), '【APIのエラー】アプリからの操作でサーバーのエラーが起きました（操作: ' +
+        String((body && body.action) || '').slice(0, 30) + '）。GAS の「実行数」で内容を確認してください。この知らせは1日1回までです。');
+    } catch (e) {
+      console.error('api alert error: ' + e);
+    }
     return { ok: false, error: 'SERVER_ERROR' };
+  }
+}
+
+/**
+ * IDトークンを確かめて userId を返す（無効なら null）。
+ * 1. 手元で形・aud・iss・exp を確かめる（precheckIdToken。署名は確かめないので、ここで通っても本物とは限らない）
+ * 2. 確認済みのキャッシュ（トークンの SHA-256 をキーにする）にあれば、それを使う
+ * 3. なければ回数制限の範囲で LINE の verify API に確かめ、本物ならトークンの期限（最長6時間）までキャッシュする
+ */
+function verifyIdTokenCached_(idToken, nowMs) {
+  var clientId = prop_('LIFF_CHANNEL_ID');
+  if (!clientId) throw new Error('LIFF_CHANNEL_ID is not set');
+  var payload = decodeJwtPayload_(idToken);
+  if (!precheckIdToken(payload, clientId, nowMs)) return null;
+  var cache = CacheService.getScriptCache();
+  var key = 'idtok_' + sha256Hex_(idToken);
+  var hit = cache.get(key);
+  if (hit && hit === String(payload.sub)) return hit;
+  if (!takeApiRate_('verify_m', API_VERIFY_PER_MINUTE, 60000, nowMs) ||
+      !takeApiRate_('verify_h', API_VERIFY_PER_HOUR, 3600000, nowMs)) throw apiError_('RATE_LIMITED');
+  var userId = verifyIdToken(idToken);
+  if (!userId) return null;
+  var ttl = Math.min(21600, Math.floor((Number(payload.exp) * 1000 - nowMs) / 1000));
+  if (ttl > 0) cache.put(key, userId, ttl);
+  return userId;
+}
+
+/** JWT の真ん中（payload）を読む。読めなければ null */
+function decodeJwtPayload_(token) {
+  if (typeof token !== 'string' || token.length > 4096) return null;
+  var parts = token.split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    var b64 = parts[1];
+    while (b64.length % 4) b64 += '=';
+    var text = Utilities.newBlob(Utilities.base64DecodeWebSafe(b64)).getDataAsString('UTF-8');
+    var obj = JSON.parse(text);
+    return obj && typeof obj === 'object' ? obj : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function sha256Hex_(text) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8).map(function (b) {
+    var v = (b + 256) % 256;
+    return (v < 16 ? '0' : '') + v.toString(16);
+  }).join('');
+}
+
+/**
+ * 回数制限を1回分数える。windowMs ごとの区切りで limit 回を超えたら false。
+ * CacheService の数え方は厳密ではない（同時のリクエストで少し多めに通ることがある）が、使い切りを防ぐには十分。
+ * CacheService が使えないときは、利用者を止めないよう true を返す。
+ */
+function takeApiRate_(name, limit, windowMs, nowMs) {
+  try {
+    var cache = CacheService.getScriptCache();
+    var key = 'api_rate_' + name + '_' + Math.floor(nowMs / windowMs);
+    var n = Number(cache.get(key) || 0) + 1;
+    cache.put(key, String(n), Math.ceil(windowMs / 1000) + 60);
+    if (n > limit) {
+      if (n === limit + 1) console.error('api rate limit exceeded: ' + (name.indexOf('verify') === 0 ? name : 'user'));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('api rate limit error: ' + err);
+    return true;
   }
 }
 

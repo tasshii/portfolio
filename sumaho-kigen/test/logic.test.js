@@ -193,7 +193,7 @@ test('buildProgramReminders: 版がなければ空配列', () => {
   assert.deepStrictEqual(L.buildProgramReminders(KAEDOKI, '2020-01-01'), []);
 });
 
-test('buildProgramReminders: 郵送の必着条件は return のときだけ、arrival で文言が変わる', () => {
+test('buildProgramReminders: 郵送の条件は return のときだけ、arrival で文言が変わる（必着・回収査定・返送・翌月25日）', () => {
   const mk = (arrival, windows) => ({
     code: 'x', carrier: 'c', name: 'P',
     versions: [{ version: 'v', effective_from: '2020-01-01', effective_to: null, anchor: 'purchase_month_as_1',
@@ -201,7 +201,18 @@ test('buildProgramReminders: 郵送の必着条件は return のときだけ、a
   });
   const both = [{ label: '開始', from_month: 13, to_month: null }, { label: '期限', from_month: null, to_month: 23 }];
   assert.deepStrictEqual(L.buildProgramReminders(mk('next_month_15', both), '2026-01-10').map((r) => r.label),
-    ['P：開始', 'P：期限（郵送は申込の翌月15日必着）']);
+    ['P：開始', 'P：期限（郵送は申込の翌月15日までに返送）']);
+  // 翌月15日は「返送」の期限で、必着とは言い切らない（楽天の公式は「ご返送ください」とだけ書いている）
+  assert.ok(!L.buildProgramReminders(mk('next_month_15', both), '2026-01-10')[1].label.includes('必着'));
+  assert.deepStrictEqual(L.buildProgramReminders(mk('next_month_25', both), '2026-01-10').map((r) => r.label),
+    ['P：開始', 'P：期限（郵送は申込の翌月25日まで。届くまでの日数を見込んで早めに。店頭は申込の翌月末まで）']);
+  // 翌月25日は、発送の期限とも到着の期限とも言い切らない（公式に書いていない）
+  const l25 = L.buildProgramReminders(mk('next_month_25', both), '2026-01-10')[1].label;
+  assert.ok(!/必着|到着|発送。|までに発送/.test(l25), l25);
+  // 回収・査定の完了が条件（ソフトバンク）：届くだけでは足りないので「必着」と書かない
+  const lA = L.buildProgramReminders(mk('next_month_end_assessed', both), '2026-01-10')[1].label;
+  assert.strictEqual(lA, 'P：期限（申込の翌月末までに回収・査定完了が必要）');
+  assert.ok(!lA.includes('必着'), lA);
   assert.deepStrictEqual(L.buildProgramReminders(mk('next_month_end', both), '2026-01-10').map((r) => r.label),
     ['P：開始', 'P：期限（郵送は申込の翌月末必着）']);
   assert.deepStrictEqual(L.buildProgramReminders(mk('unknown', both), '2026-01-10').map((r) => r.label),
@@ -362,6 +373,25 @@ test('formatDigest: return_start の当日は「今日から」', () => {
   assert.match(s, /今日からお得に返却できます/);
 });
 
+test('formatDigest: return_start に start_text があれば、全員向けの「今日からお得に返却できます」ではなくその文', () => {
+  const st = '今日から使える場合があります（タイプによって13か月目または25か月目から）';
+  const s = ctx.formatDigest([{ reminder: rem('a', '2027-12-01', [0], { type: 'return_start', label: 'X：13か月目（2027年12月）＝使える月（バリューの場合）', start_text: st }), offset: 0 }], '2027-12-01');
+  assert.ok(!s.includes('今日からお得に返却できます'), s);
+  assert.ok(s.includes(st), s);
+  // 保存した行で start_text が空（''）なら共通の文に戻る
+  const s2 = ctx.formatDigest([{ reminder: rem('a', '2027-12-01', [0], { type: 'return_start', label: 'X：返却できる時期', start_text: '' }), offset: 0 }], '2027-12-01');
+  assert.match(s2, /今日からお得に返却できます/);
+});
+
+test('buildProgramReminders: 窓の start_text は return_start にだけ写る（logic・calc 同じ）', () => {
+  const p = { code: 'x', carrier: 'c', name: 'P', versions: [{ version: 'v', effective_from: '2020-01-01', effective_to: null,
+    anchor: 'purchase_month_as_1', windows: [{ label: '開始', from_month: 13, to_month: null, start_text: 'S' }, { label: '開始2', from_month: 25, to_month: null }],
+    shipping: { arrival: 'unknown' } }] };
+  const rs = L.buildProgramReminders(p, '2026-01-10');
+  assert.strictEqual(rs[0].start_text, 'S');
+  assert.ok(!('start_text' in rs[1]), 'start_text のない窓には項目を足さない');
+});
+
 test('formatList: 今日以降の active を近い順。なければその旨', () => {
   const s = ctx.formatList([
     rem('b', '2027-02-01', [0], { label: 'B' }),
@@ -374,6 +404,20 @@ test('formatList: 今日以降の active を近い順。なければその旨', 
   assert.ok(!s.includes('X（'));
   assert.match(s, /あと11日/);
   assert.strictEqual(ctx.formatList([], '2026-12-09'), '登録されている期限はありません。');
+});
+
+test('formatList: 開始の日は「あとN日」と書かず「N日後から」「今日から」。目安は「目安」', () => {
+  const s = ctx.formatList([
+    rem('s', '2026-12-20', [0], { type: 'return_start', label: 'S開始' }),
+    rem('t', '2026-12-09', [0], { type: 'return_start', label: 'T開始' }),
+    rem('m', '2027-01-31', [30, 7, 0], { type: 'return_milestone', label: 'M目安' }),
+    rem('r', '2027-01-08', [30, 7, 0], { type: 'return', label: 'R期限' })
+  ], '2026-12-09');
+  assert.ok(s.includes('S開始（11日後から）'), s);
+  assert.ok(s.includes('T開始（今日から）'), s);
+  assert.ok(s.includes('M目安（目安）'), s);
+  assert.ok(s.includes('R期限（あと30日）'), s);
+  assert.ok(!/開始（あと|開始（今日が期限/.test(s), s);
 });
 
 test('splitForLine: 5000字・5吹き出しの上限', () => {

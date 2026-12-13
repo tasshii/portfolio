@@ -1,7 +1,7 @@
 'use strict';
 // UQ mobile（スマホトクするプログラム／＋ for UQ mobile／かえトク（旧））と、
 // ワイモバイル（新トクするサポート（A））の計算のテスト。入力はすべて架空の値。
-// 条件は依頼者の指示によるもので、公式ページは未確認（plans.json の notes 参照）。
+// 2026-12-13 に公式ページで条件を確認して直した（まだ確認できていない点は plans.json の notes 参照）。
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -28,54 +28,92 @@ function both(fn, ...args) {
   return a;
 }
 
-const UQ = ['uq_smatoku', 'uq_smatoku_plus'];
+// 2026-12-13：公式ページで確認した値に合わせて直した（以前は依頼者の指示による仮の条件）。
+// - 通常版は2026年12月9日で受付終了、＋は2026年12月10日に受付開始。そのため購入日の例は版ごとに分ける。
+// - 25か月目の label は「最終回分が不要になる回収の期限」（以前は「最終期限ではありません」）。kind は milestone のまま。
+// - 郵送の期限：通常版は公式FAQで「申込の翌月25日までに郵送・店頭は翌月末」（next_month_25。発送か到着かは公式に書いていないので言い切らない）。
+//   ＋は公式ページに具体的な期限がないので unknown のまま。
+const UQ_CASES = {
+  uq_smatoku: {
+    // [購入日, 13か月目の1日, 25か月目の末日]
+    main: ['2026-01-20', '2027-01-01', '2028-01-31', '2027年1月', '2028年1月'],
+    edges: [['2026-01-31', '2027-01-01', '2028-01-31'], ['2025-12-31', '2026-12-01', '2027-12-31'],
+      ['2026-02-28', '2027-02-01', '2028-02-29'], ['2026-12-09', '2027-12-01', '2028-12-31']],
+    arrival: 'next_month_25', fee: 0, unverifiedPeriod: true, effectiveFrom: '2000-01-01', effectiveTo: '2026-12-09'
+  },
+  uq_smatoku_plus: {
+    main: ['2026-12-20', '2027-12-01', '2028-12-31', '2027年12月', '2028年12月'],
+    edges: [['2026-12-10', '2027-12-01', '2028-12-31'], ['2026-12-31', '2027-12-01', '2028-12-31'],
+      ['2027-01-31', '2028-01-01', '2029-01-31'], ['2030-02-28', '2031-02-01', '2032-02-29']],
+    arrival: 'unknown', fee: 22000, unverifiedPeriod: undefined, effectiveFrom: '2026-12-10', effectiveTo: null
+  }
+};
+const UQ = Object.keys(UQ_CASES);
 
 // ---------- UQ mobile ----------
 
 UQ.forEach((code) => {
-  test(code + '：2026年1月購入 → 13か月目は2027年1月、25か月目は2028年1月（目安）', () => {
+  const c = UQ_CASES[code];
+  const [buy, startDue, msDue, startYm, msYm] = c.main;
+
+  test(code + '：' + buy + '購入 → 13か月目は' + startYm + '、25か月目は' + msYm + '（目安）', () => {
     const p = prog(code);
     assert.strictEqual(logic.programInputBase(p), 'purchase_date');
-    const rs = both('buildProgramReminders', p, '2026-01-20');
-    assert.strictEqual(rs.length, 2, '郵送の項目は作らない');
+    const rs = both('buildProgramReminders', p, buy);
+    assert.strictEqual(rs.length, 2, '郵送の別項目は作らない（separate_item なし）');
 
     const start = rs[0];
     assert.strictEqual(start.type, 'return_start');
-    assert.strictEqual(start.due_date, '2027-01-01');
-    assert.strictEqual(start.label, (p.label_name || p.name) + '：13か月目（2027年1月）＝プログラムを利用できるようになる月');
+    assert.strictEqual(start.due_date, startDue);
+    assert.strictEqual(start.label, (p.label_name || p.name) + '：13か月目（' + startYm + '）＝プログラムを利用できるようになる月');
 
     const ms = rs[1];
     assert.strictEqual(ms.type, 'return_milestone');
-    assert.strictEqual(ms.due_date, '2028-01-31');
-    assert.match(ms.label, /25か月目（2028年1月）/);
-    assert.match(ms.label, /最終期限ではありません/);
+    assert.strictEqual(ms.due_date, msDue);
+    assert.ok(ms.label.includes('25か月目（' + msYm + '）'), ms.label);
+    assert.ok(ms.label.includes('最終回分が不要になる回収の期限'), ms.label);
+    assert.ok(ms.label.includes('24回に再分割'), ms.label);
 
     assert.ok(!rs.some((r) => r.type === 'return_shipping' || r.type === 'return'), '郵送・最終期限の項目はない');
   });
 
-  test(code + '：月末・年末の購入でも暦月で数える', () => {
+  test(code + '：月末・年末の購入でも暦月で数える（受付期間の外は計算しない）', () => {
     const p = prog(code);
-    assert.deepStrictEqual(both('buildProgramReminders', p, '2026-01-31').map((r) => r.due_date), ['2027-01-01', '2028-01-31']);
-    assert.deepStrictEqual(both('buildProgramReminders', p, '2025-12-31').map((r) => r.due_date), ['2026-12-01', '2027-12-31']);
-    // 25か月目が2月（うるう年）
-    assert.deepStrictEqual(both('buildProgramReminders', p, '2026-02-28').map((r) => r.due_date), ['2027-02-01', '2028-02-29']);
+    c.edges.forEach(([d, s13, e25]) => {
+      assert.deepStrictEqual(both('buildProgramReminders', p, d).map((r) => r.due_date), [s13, e25], d);
+    });
     // 年月だけ・不正な日付は計算しない
-    assert.deepStrictEqual(both('buildProgramReminders', p, '2026-01'), []);
+    assert.deepStrictEqual(both('buildProgramReminders', p, buy.slice(0, 7)), []);
     assert.deepStrictEqual(both('buildProgramReminders', p, '2026-02-30'), []);
+    // 受付期間の外：通常版は2026-12-10以降、＋は2026-12-09以前に当てはまる版がない
+    const outside = code === 'uq_smatoku' ? '2026-12-10' : '2026-12-09';
+    assert.deepStrictEqual(both('buildProgramReminders', p, outside), [], outside);
   });
 
-  test(code + '：データの前提（版は1つ、適用期間は未確認、郵送の到着日は unknown、verified は false）', () => {
+  test(code + '：データの前提（公式で確認した値。verified は false のまま）', () => {
     const p = prog(code);
     assert.strictEqual(p.carrier, 'uq');
     assert.strictEqual(p.carrier_name, 'UQ mobile');
     assert.strictEqual(p.versions.length, 1);
     const v = p.versions[0];
-    assert.strictEqual(v.effective_period_unverified, true);
-    assert.strictEqual(v.shipping.arrival, 'unknown');
-    assert.strictEqual(v.fee_max_yen, null);
-    assert.strictEqual(v.verified, false);
-    assert.match(v.notes, /条件は依頼者の指示による。公式ページは未確認/);
+    assert.strictEqual(v.effective_period_unverified, c.unverifiedPeriod);
+    assert.strictEqual(v.effective_from, c.effectiveFrom);
+    assert.strictEqual(v.effective_to, c.effectiveTo);
+    assert.strictEqual(v.shipping.arrival, c.arrival);
+    assert.strictEqual(v.fee_max_yen, c.fee);
+    assert.strictEqual(v.checked_at, '2026-12-13');
+    assert.strictEqual(v.verified, false, 'まだ公式で確かめられていない項目がある');
+    assert.ok(v.user_note && !/https?:/.test(v.user_note), '利用者向けの注意に URL を書かない');
   });
+});
+
+test('UQ 通常版と＋版：受付期間がつながっていて、どの購入日でも版は1つだけ', () => {
+  const a = prog('uq_smatoku');
+  const b = prog('uq_smatoku_plus');
+  assert.strictEqual(logic.findVersion(a, '2026-12-09').version, 'current');
+  assert.strictEqual(logic.findVersion(a, '2026-12-10'), null);
+  assert.strictEqual(logic.findVersion(b, '2026-12-09'), null);
+  assert.strictEqual(logic.findVersion(b, '2026-12-10').version, 'current');
 });
 
 test('UQ：通常版と＋版は別プログラム', () => {

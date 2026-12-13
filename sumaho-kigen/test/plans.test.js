@@ -11,7 +11,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'gas', 'logic.js'), '
 const plans = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'plans.json'), 'utf8'));
 
 const ANCHORS = ['purchase_month_as_1', 'next_month_as_1', 'first_billing_month_as_1'];
-const ARRIVALS = ['next_month_end', 'next_month_15', 'unknown'];
+const ARRIVALS = ['next_month_end', 'next_month_end_assessed', 'next_month_15', 'next_month_25', 'unknown'];
 
 const INPUT_BASES = [undefined, 'purchase_date', 'join_ym', 'confirmed_dates'];
 const WINDOW_KINDS = [undefined, 'milestone', 'estimate_only'];
@@ -62,6 +62,12 @@ test('plans.json: 必要な項目がそろっている', () => {
         assert.ok(w.label && (w.to_month != null || w.from_month != null), where + ' window');
         assert.ok(WINDOW_KINDS.includes(w.kind), where + ' window.kind');
         assert.ok(w.show_month === undefined || typeof w.show_month === 'boolean', where + ' window.show_month');
+        // start_text（開始の当日の通知文）は、開始だけの窓（from_month のみ）に、短い文字列で付ける
+        if (w.start_text !== undefined) {
+          assert.ok(typeof w.start_text === 'string' && w.start_text.length > 0 && w.start_text.length <= 60, where + ' window.start_text');
+          assert.ok(w.from_month != null && w.to_month == null, where + ' start_text は開始の窓だけ');
+          assert.ok(!/https?:/.test(w.start_text), where + ' start_text に URL を入れない');
+        }
       });
       assert.ok(v.shipping && ARRIVALS.includes(v.shipping.arrival), where + ' shipping.arrival');
       assert.strictEqual(typeof v.verified, 'boolean', where + ' verified');

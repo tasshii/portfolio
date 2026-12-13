@@ -151,7 +151,9 @@
   }
   var SHIPPING_TEXT = {
     next_month_end: '郵送で返却する場合は、申込の翌月末までに必着です。',
-    next_month_15: '郵送で返却する場合は、申込の翌月15日までに必着です。',
+    next_month_end_assessed: '申込の翌月末までに、回収と査定が終わっている必要があります（届くだけでは足りません）。早めに送ってください。',
+    next_month_15: '郵送で返却する場合は、申込の翌月15日までに返送してください。',
+    next_month_25: '郵送で返却する場合の期限は、申込の翌月25日までです（発送の日か届いた日かは公式に書かれていないので、届くまでの日数を見込んで早めに送ってください）。店頭に持ち込む場合は、申込の翌月末までです。',
     unknown: '郵送の締め切りは公式サイトで確認してください。'
   };
 
@@ -644,7 +646,7 @@
    * ------------------------------------------------------------------ */
   var TYPE_TEXT = {
     return: '端末返却', return_start: '返却できる時期', return_milestone: '返却の目安',
-    return_shipping: '郵送の到着期限', return_collection: '回収・査定の期限', option_cancel: '無料オプション',
+    return_shipping: '郵送の期限', return_collection: '回収・査定の期限', option_cancel: '無料オプション',
     discount_end: '割引の終了', custom: 'メモ'
   };
 
@@ -1102,7 +1104,9 @@
       } else if (SHIPPING_TEXT[arrival]) {
         info.appendChild(el('li', {}, SHIPPING_TEXT[arrival]));
       }
-      if (v.fee_max_yen != null) info.appendChild(el('li', {}, '返却時の利用料：最大' + yen(v.fee_max_yen)));
+      if (v.fee_max_yen != null) {
+        info.appendChild(el('li', {}, v.fee_max_yen === 0 ? '返却時の利用料：なし（故障などの場合を除く）' : '返却時の利用料：最大' + yen(v.fee_max_yen)));
+      }
       // notes は作者向けの内部メモなので出さない。利用者向けの注意は user_note
       if (v.user_note) info.appendChild(el('li', { className: 'user-note' }, v.user_note));
       if (v.checked_at) info.appendChild(el('li', {}, '情報の確認日：' + v.checked_at));

@@ -7,7 +7,8 @@
 var STORE_SHEETS = {
   users: ['line_user_id', 'created_at', 'notify_enabled', 'last_active_at'],
   contracts: ['contract_id', 'line_user_id', 'carrier', 'program_code', 'version', 'purchase_date', 'created_at'],
-  reminders: ['reminder_id', 'line_user_id', 'contract_id', 'type', 'label', 'due_date', 'notify_offsets', 'sent_log', 'status', 'created_at'],
+  // start_text は最後の列（2026-12-13 追加。開始の当日の通知文。空なら共通の文）。後ろに足したので、それより前の行は空として読める
+  reminders: ['reminder_id', 'line_user_id', 'contract_id', 'type', 'label', 'due_date', 'notify_offsets', 'sent_log', 'status', 'created_at', 'start_text'],
   send_log: ['month', 'count']
 };
 var STORE_JSON_COLS = { notify_offsets: true, sent_log: true };
@@ -240,7 +241,8 @@ function newReminderRow_(userId, contractId, r, now) {
     notify_offsets: r.notify_offsets,
     sent_log: [],
     status: 'active',
-    created_at: now
+    created_at: now,
+    start_text: r.start_text || ''
   };
 }
 

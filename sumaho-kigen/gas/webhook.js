@@ -17,11 +17,14 @@ var WEBHOOK_EVENT_TTL_SEC = 21600;
 function handleWebhook(body) {
   var events = (body.events || []).slice(0, WEBHOOK_MAX_EVENTS);
   events.forEach(function (ev) {
+    // 登録済み（users にいる＝同意して使い始めた人）かどうか。handleEvent_ が users を読んだあとで入れる。
+    // 友だち追加しただけの人（と、users を読む前に起きたエラー）のログには userId を書かない（privacy.html）
+    var state = { registered: false };
     try {
       if (isDuplicateEvent_(ev)) return;
-      handleEvent_(ev);
+      handleEvent_(ev, state);
     } catch (err) {
-      var uid = ev && ev.source && ev.source.userId;
+      var uid = state.registered ? ev.source.userId : '(未登録)';
       console.error('event error: type=' + (ev && ev.type) + ' user=' + uid + ' ' + (err && err.stack ? err.stack : err));
     }
   });
@@ -65,13 +68,14 @@ function reply_(ev, text, registered) {
   replyText(ev.replyToken, text);
 }
 
-function handleEvent_(ev) {
+function handleEvent_(ev, state) {
   if (!ev || !ev.source || ev.source.type !== 'user' || !ev.source.userId) return;
   var userId = String(ev.source.userId);
   if (!/^U[0-9a-f]{32}$/.test(userId)) return;
 
   var user = getUser(userId);
   var registered = !!user;
+  if (state) state.registered = registered;
 
   switch (ev.type) {
     case 'follow':

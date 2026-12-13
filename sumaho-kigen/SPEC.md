@@ -67,22 +67,24 @@ sumaho-kigen/
   ]
 }
 ```
-- `shipping.arrival` は `next_month_end`（申込の翌月末必着）、`next_month_15`（翌月15日必着）、`unknown` のいずれか。
+- `shipping.arrival` は `next_month_end`（申込の翌月末必着）、`next_month_end_assessed`（申込の翌月末までに**回収と査定が完了**。届くだけでは足りない。日付は next_month_end と同じ。2026-12-13 追加：ソフトバンクの2プログラム）、`next_month_15`（申込の翌月15日までに返送。公式が必着かどうかを書いていないので「必着」とは書かない）、`next_month_25`（申込の翌月25日まで（発送か到着かは公式に書いていない。早めに送るよう案内する）。店頭に持ち込む場合は申込の翌月末まで。2026-12-13 追加：au＋と UQ 通常版。au 無印は25カ月目のうちの回収が条件なので unknown にして、郵送・店頭の期限は user_note で案内する）、`unknown` のいずれか。
 - `verified: false` の版は、画面に「要確認」と出す。
 - プログラムに `input_base: "join_ym"` があるときは、購入日ではなく、契約画面で確認した**加入年月（YYYY-MM）**を基準にする（2026-12-10〜 ドコモ通常版「いつでもカエドキプログラム」）。`input_note` は入力欄の説明文。加入年月がない・確認できないときは推定で計算せず、確認した日付を自由入力（custom）で登録してもらう。
 - ウィンドウの `kind: "milestone"` は「その月が目安」という意味で、返却手続きの最終期限ではない（type: return_milestone。label は「{n}か月目（YYYY年M月）＝{window.label}」）。
-- `shipping.separate_item: true` のときは、郵送の必着条件を label に付けず、「その月に申し込んだ場合の郵送の到着期限」を type: return_shipping の別項目にする（next_month_end → 申込月の翌月末、next_month_15 → 翌月15日。notify_offsets は [7, 0]）。
+- `shipping.separate_item: true` のときは、郵送の条件を label に付けず、「その月に申し込んだ場合の郵送の期限」を type: return_shipping の別項目にする（next_month_end → 申込月の翌月末「郵送返却の到着期限」、next_month_end_assessed → 翌月末「回収・査定の完了期限」、next_month_15 → 翌月15日「郵送返却の返送期限」、next_month_25 → 翌月25日「郵送返却の期限（…。早めに発送。店頭は申込の翌月末まで）」。label は `shippingItemLabel`。notify_offsets は [7, 0]）。
 - 年月で計算する月に版の切り替えがある（候補が2つ以上）ときは、推定で選ばず、利用者に加入日の期間を選んでもらう。
 - `affiliate_links` の url が空なら、そのリンクは表示しない（ASPの審査が通るまでは空）。
 - トップレベルの `carriers`：`[{code, name}]`。キャリア選択の表示順（docomo, au, softbank, rakuten, uq, ymobile）。各プログラムの `carrier` / `carrier_name` はここの `code` / `name` と一致させる。
 - 2026-12-10 追加（UQ mobile・ワイモバイル。条件は依頼者の指示によるもので、公式ページは未確認。verified はすべて false）：
   - 版の `effective_period_unverified: true`：適用期間が未確認。`effective_from: "2000-01-01"` / `effective_to: null` は期間で絞り込まないための技術的な値で、事実ではない。
   - ウィンドウの `show_month: true`（from_month のウィンドウ）：label を「{program.name}：{n}か月目（YYYY年M月）＝{window.label}」にする。
+  - ウィンドウの `start_text`（任意。from_month だけのウィンドウ）：開始の当日の通知文。reminder の start_text に写して保存し、formatDigest が共通の文「今日からお得に返却できます」の代わりに使う。全員に当てはまるとは限らない開始（例：ソフトバンク（旧）はタイプで13か月目か25か月目か変わる）に付ける。
   - ウィンドウの `kind: "estimate_only"`：表示専用の目安。reminder は作らない（保存・通知・カレンダーに使わない）。`estimateWindows` で `[{label, n, ym}]` を得る。
   - プログラムの `manual_only: true` と `manual_note`：計算しない（versions は []）。画面は manual_note を出し、確認した日付を自由入力（custom）で登録してもらう。API の addContract は `MANUAL_ONLY` を返す。
   - プログラムの `input_base: "confirmed_dates"`：購入日から期限を計算せず、契約画面で確認した日付（特典の受付開始日・返却の申込日）から作る。版の `confirmed: {start_label, apply_arrival}` を使う（apply_arrival は shipping.arrival と同じ値）。
-  - 該当：`uq_smatoku` / `uq_smatoku_plus`（13か月目＝利用できるようになる月、25か月目＝残価の再分割前の目安。郵送の到着日は推測しない＝arrival: unknown）、`uq_kaetoku`（manual_only）、`ymobile_shintoku_a`（confirmed_dates。25か月目は estimate_only の目安で、請求月の締め日が未確認のため暦月で数えた参考値）。
+  - 該当：`uq_smatoku` / `uq_smatoku_plus`（13か月目＝利用できるようになる月、25か月目＝最終回分が不要になる回収の区切り（kind: milestone）。2026-12-13 に公式で確認し、通常版の郵送は next_month_25、＋は公式に具体的な期限がないので arrival: unknown）、`uq_kaetoku`（manual_only）、`ymobile_shintoku_a`（confirmed_dates。25か月目は estimate_only の目安で、請求月の締め日が未確認のため暦月で数えた参考値）。
   - source_url は依頼者（公開前レビュー）が示した公式ページの URL。この作業環境からは開けず未確認のため、checked_at は null・verified は false（findStaleVersions は checked_at がない版を毎月作者に知らせる）。
+- 2026-12-13：全プログラムの条件を公式ページで照合し直した（checked_at はすべて 2026-12-13）。`verified: true` は、アプリが使う項目をすべて公式で確認できた版だけ（現在はドコモ 2026-03 版のみ）。ほかは notes に未確認の点を書いてある。ソフトバンクの2プログラムは購入日が属する請求月＝1か月目（anchor: purchase_month_as_1）。ソフトバンク（旧）は、どのタイプかで特典を使える月が違う（13か月目＝バリュー・早トクオプション付きプレミアム、25か月目＝スタンダード・オプションなしプレミアム）ので、開始の窓（return_start）を2つにして label にタイプを書く（期限のお知らせにはしない）。開始の当日の文は start_text「今日から使える場合があります（タイプによって13か月目または25か月目から）」。プログラムの版の任意項目 `source_url_terms`（提供条件書など）は表示には使わない。
 
 ## 期限計算（gas/logic.js、純粋関数）
 以下をグローバル関数として定義する（Apps Script でも Node の `vm` でも読めるよう、`module.exports` は `if (typeof module !== 'undefined')` で囲む）。
@@ -90,9 +92,9 @@ sumaho-kigen/
 - `monthIndexToYm(purchaseYm, n, anchor)` → `YYYY-MM`
 - `findVersion(program, purchaseDate)` → 加入日（`YYYY-MM-DD`）に当てはまる version、なければ null
 - `buildProgramReminders(program, base, versionCode?)` → reminder の配列（id は付けない）。base は `input_base` に従い、加入年月（YYYY-MM）か購入日（YYYY-MM-DD）。形式が違えば空配列。versionCode を渡すと、候補の中からその版で計算する（候補にない版なら空配列）
-- `findVersionCandidates(program, base)` / `pickVersion(program, base, versionCode)` / `shippingArrivalDate(applyYm, arrival)`
-  - `to_month` があるウィンドウ：`due_date` = その月の末日、`type: "return"`、label「{program.name}：{window.label}」＋郵送条件（next_month_end→「（郵送は申込の翌月末必着）」、next_month_15→「（郵送は申込の翌月15日必着）」）、`notify_offsets: [30, 7, 0]`
-  - `from_month` だけのウィンドウ：`due_date` = その月の1日、`type: "return_start"`、label「{program.name}：{window.label}」、`notify_offsets: [0]`
+- `findVersionCandidates(program, base)` / `pickVersion(program, base, versionCode)` / `shippingArrivalDate(applyYm, arrival)`（next_month_end と next_month_end_assessed は翌月末、next_month_25 は翌月25日を返す。発送か到着かは言い切らない） / `shippingItemLabel(prefix, applyYm, arrival)`
+  - `to_month` があるウィンドウ：`due_date` = その月の末日、`type: "return"`、label「{program.name}：{window.label}」＋郵送条件（next_month_end→「（郵送は申込の翌月末必着）」、next_month_end_assessed→「（申込の翌月末までに回収・査定完了が必要）」、next_month_15→「（郵送は申込の翌月15日までに返送）」、next_month_25→「（郵送は申込の翌月25日まで。届くまでの日数を見込んで早めに。店頭は申込の翌月末まで）」）、`notify_offsets: [30, 7, 0]`
+  - `from_month` だけのウィンドウ：`due_date` = その月の1日、`type: "return_start"`、label「{program.name}：{window.label}」、`notify_offsets: [0]`。window.start_text があれば `start_text` も付ける
   - 版が見つからない場合は空配列を返す。呼び出し側（UI）が日付の手入力に切り替える
 - manual_only のプログラムと input_base: confirmed_dates のプログラムでは `buildProgramReminders` は空配列。kind: estimate_only のウィンドウはスキップする
 - `programInputBase(program)` → `'join_ym'` / `'confirmed_dates'` / `'purchase_date'`。`isManualOnly(program)` → boolean
@@ -112,14 +114,16 @@ sumaho-kigen/
 - `selectDueToday(reminders, todayStr, degraded)` → 今日通知すべきものを `[{reminder, offset}]` で返す
   - 条件：`daysBetween(today, due_date) ∈ notify_offsets`、`status === "active"`、`sent_log` にその offset がまだない
   - `degraded` が true のときは、各 reminder の最小の offset だけを対象にする
-- `formatDigest(items, todayStr)` → 1通にまとめた通知文（文字列）。最後に「一覧は『一覧』と送信」「情報は公式で確認」を添える
+- `formatDigest(items, todayStr)` → 1通にまとめた通知文（文字列）。最後に「一覧は『一覧』と送信」「情報は公式で確認」を添える。return_start の当日は start_text（空なら「今日からお得に返却できます」）
+- `formatList(reminders, todayStr)` → 『一覧』への返信。期限は「あとN日」「今日が期限です」、開始（return_start）は「N日後から」「今日から」、目安（return_milestone）は「目安」
 - `daysBetween(a, b)`、`addDays`、`lastDayOfMonth(ym)` などのヘルパー
 
 ## スプレッドシート（gas/store.js）
 シート名と列（1行目がヘッダー）：
 - `users`: line_user_id, created_at, notify_enabled, last_active_at
 - `contracts`: contract_id, line_user_id, carrier, program_code, version, purchase_date, created_at
-- `reminders`: reminder_id, line_user_id, contract_id, type, label, due_date, notify_offsets(JSON), sent_log(JSON配列), status, created_at
+- `reminders`: reminder_id, line_user_id, contract_id, type, label, due_date, notify_offsets(JSON), sent_log(JSON配列), status, created_at, start_text（開始の当日の通知文。なければ空。2026-12-13 に最後の列として追加）
+- reminders は登録したときに計算して保存する。あとで plans.json を直しても、保存済みの reminders は計算し直さない（直した内容は、登録し直した分から反映される）
 - `send_log`: month(YYYY-MM), count
 
 ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で排他する。

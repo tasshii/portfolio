@@ -113,8 +113,12 @@ test('郵送の到着期限は7日前と当日に通知する', () => {
   assert.strictEqual(logic.selectDueToday([r], '2027-01-20', false).length, 0);
 });
 
-test('他社・他プログラムの計算結果は修正前と同じ', () => {
-  const before = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'other-carriers-before-kaedoki-fix.json'), 'utf8'));
+// 2026-12-13：au・ソフトバンク・楽天の条件を公式ページで直したので、比べる値を直したあとの値に入れ替えた
+// （ソフトバンクは購入月＝1か月目で1か月早くなり、楽天は47か月目の項目が増え、au の郵送の書き方が変わった）。
+// 同日の公開前レビューで、au 無印の25カ月目を「回収の期限」の文に、ソフトバンク（旧）の開始に start_text を足した。
+// どの値が変わったかは test/official-2026-12-13.test.js で個別に確かめる。
+test('他社・他プログラムの計算結果は、公式確認（2026-12-13）後の値と同じ', () => {
+  const before = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'other-carriers-official-2026-12-13.json'), 'utf8'));
   const keys = Object.keys(before);
   assert.ok(keys.length > 0);
   keys.forEach((k) => {

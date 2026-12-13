@@ -91,10 +91,24 @@
     return null;
   }
 
+  // gas/logic.js の LOGIC_SHIPPING_NOTES / LOGIC_SHIPPING_ITEMS と同じ（公式が言い切っていないことは言い切らない）
   var SHIPPING_SUFFIX = {
     next_month_end: '（郵送は申込の翌月末必着）',
-    next_month_15: '（郵送は申込の翌月15日必着）'
+    next_month_end_assessed: '（申込の翌月末までに回収・査定完了が必要）',
+    next_month_15: '（郵送は申込の翌月15日までに返送）',
+    next_month_25: '（郵送は申込の翌月25日まで。届くまでの日数を見込んで早めに。店頭は申込の翌月末まで）'
   };
+  var SHIPPING_ITEMS = {
+    next_month_end: { head: '郵送返却の到着期限', tail: '' },
+    next_month_end_assessed: { head: '回収・査定の完了期限', tail: '' },
+    next_month_15: { head: '郵送返却の返送期限', tail: '' },
+    next_month_25: { head: '郵送返却の期限', tail: '。早めに発送。店頭は申込の翌月末まで' }
+  };
+  function shippingItemLabel(prefix, applyYm, arrival) {
+    var item = SHIPPING_ITEMS[arrival];
+    if (!item) return null;
+    return prefix + item.head + '（' + formatJpYm(applyYm) + 'に返却を申し込んだ場合' + item.tail + '）';
+  }
 
   function formatJpYmd(s) {
     return Number(s.slice(0, 4)) + '年' + Number(s.slice(5, 7)) + '月' + Number(s.slice(8, 10)) + '日';
@@ -103,8 +117,9 @@
     return Number(ym.slice(0, 4)) + '年' + Number(ym.slice(5, 7)) + '月';
   }
   function shippingArrivalDate(applyYm, arrival) {
-    if (arrival === 'next_month_end') return lastDayOfMonth(addMonthsYm(applyYm, 1));
+    if (arrival === 'next_month_end' || arrival === 'next_month_end_assessed') return lastDayOfMonth(addMonthsYm(applyYm, 1));
     if (arrival === 'next_month_15') return addMonthsYm(applyYm, 1) + '-15';
+    if (arrival === 'next_month_25') return addMonthsYm(applyYm, 1) + '-25';
     return null;
   }
 
@@ -142,21 +157,23 @@
         if (arrivalDate) {
           out.push({
             type: 'return_shipping',
-            label: prefix + '郵送返却の到着期限（' + formatJpYm(ym) + 'に返却を申し込んだ場合）',
+            label: shippingItemLabel(prefix, ym, arrival),
             due_date: arrivalDate,
             notify_offsets: [7, 0]
           });
         }
       } else if (w.from_month != null) {
         var startYm = monthIndexToYm(baseYm, w.from_month, v.anchor);
-        out.push({
+        var start = {
           type: 'return_start',
           label: w.show_month
             ? prefix + w.from_month + 'か月目（' + formatJpYm(startYm) + '）＝' + w.label
             : prefix + w.label,
           due_date: firstDayOfMonth(startYm),
           notify_offsets: [0]
-        });
+        };
+        if (w.start_text) start.start_text = String(w.start_text);
+        out.push(start);
       }
     });
     return out;
@@ -260,7 +277,7 @@
     programInputBase: programInputBase, isManualOnly: isManualOnly, isValidProgramBase: isValidProgramBase, formatJpYm: formatJpYm,
     formatJpYmd: formatJpYmd, estimateWindows: estimateWindows, buildConfirmedReminders: buildConfirmedReminders,
     findSameConfirmedContract: findSameConfirmedContract, planApplyDate: planApplyDate,
-    shippingArrivalDate: shippingArrivalDate, buildProgramReminders: buildProgramReminders,
+    shippingArrivalDate: shippingArrivalDate, shippingItemLabel: shippingItemLabel, buildProgramReminders: buildProgramReminders,
     buildOptionReminder: buildOptionReminder, buildDiscountReminder: buildDiscountReminder,
     buildCustomReminder: buildCustomReminder
   };

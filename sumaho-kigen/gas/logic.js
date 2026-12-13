@@ -170,10 +170,32 @@ function pickVersion(program, base, versionCode) {
   return null;
 }
 
+// 郵送の期限の書き方（label の末尾に付ける文）。公式の書き方に合わせ、公式が言い切っていないことは言い切らない。
+// - next_month_end：申込の翌月末までに到着（必着）
+// - next_month_end_assessed：申込の翌月末までに回収と査定が完了（届くだけでは足りない。日付は next_month_end と同じ）
+// - next_month_15：申込の翌月15日までに返送（公式は「ご返送ください」とだけ書き、必着かどうかは書いていない）
+// - next_month_25：申込の翌月25日まで（発送か到着かは公式に書いていない。早めに送るよう案内する）。店頭に持ち込む場合は申込の翌月末まで
 var LOGIC_SHIPPING_NOTES = {
   next_month_end: '（郵送は申込の翌月末必着）',
-  next_month_15: '（郵送は申込の翌月15日必着）'
+  next_month_end_assessed: '（申込の翌月末までに回収・査定完了が必要）',
+  next_month_15: '（郵送は申込の翌月15日までに返送）',
+  next_month_25: '（郵送は申込の翌月25日まで。届くまでの日数を見込んで早めに。店頭は申込の翌月末まで）'
 };
+
+// separate_item のときの別項目（type: return_shipping）の名前。{ym} は申込月（YYYY年M月）
+var LOGIC_SHIPPING_ITEMS = {
+  next_month_end: { head: '郵送返却の到着期限', tail: '' },
+  next_month_end_assessed: { head: '回収・査定の完了期限', tail: '' },
+  next_month_15: { head: '郵送返却の返送期限', tail: '' },
+  next_month_25: { head: '郵送返却の期限', tail: '。早めに発送。店頭は申込の翌月末まで' }
+};
+
+/** return_shipping の label（prefix は「{program}：」）。arrival が不明なら null */
+function shippingItemLabel(prefix, applyYm, arrival) {
+  var item = LOGIC_SHIPPING_ITEMS[arrival];
+  if (!item) return null;
+  return prefix + item.head + '（' + formatJpYm(applyYm) + 'に返却を申し込んだ場合' + item.tail + '）';
+}
 
 /** 'YYYY-MM-DD' → '2028年1月15日' */
 function formatJpYmd(dateStr) {
@@ -185,10 +207,15 @@ function formatJpYm(ym) {
   return Number(ym.slice(0, 4)) + '年' + Number(ym.slice(5, 7)) + '月';
 }
 
-/** 申込月に返却を申し込んだときの郵送の到着期限（YYYY-MM-DD）。arrival が不明なら null */
+/**
+ * 申込月に返却を申し込んだときの郵送の期限（YYYY-MM-DD）。arrival が不明なら null。
+ * next_month_end → 翌月末（到着）、next_month_end_assessed → 翌月末（回収・査定の完了）、next_month_15 → 翌月15日（返送）、
+ * next_month_25 → 翌月25日（発送か到着かは公式に書いていない。早めに送るよう案内する）。
+ */
 function shippingArrivalDate(applyYm, arrival) {
-  if (arrival === 'next_month_end') return lastDayOfMonth(addMonthsYm(applyYm, 1));
+  if (arrival === 'next_month_end' || arrival === 'next_month_end_assessed') return lastDayOfMonth(addMonthsYm(applyYm, 1));
   if (arrival === 'next_month_15') return addMonthsYm(applyYm, 1) + '-15';
+  if (arrival === 'next_month_25') return addMonthsYm(applyYm, 1) + '-25';
   return null;
 }
 
@@ -199,11 +226,13 @@ function shippingArrivalDate(applyYm, arrival) {
  *   その月の末日を due_date にし、label に「{n}か月目（YYYY年M月）」を入れる。返却手続きの最終期限とは書かない。
  * - それ以外で to_month があるウィンドウ：type: return（from_month もあれば to_month を優先）。
  * - from_month だけのウィンドウ：type: return_start。show_month があれば label を「{n}か月目（YYYY年M月）＝{window.label}」にする。
+ *   window.start_text があれば reminder の start_text に入れる（開始の当日の通知文。formatDigest）。
  * - kind が 'estimate_only' のウィンドウはスキップする（表示専用。estimateWindows で扱う）。
  * - manual_only のプログラムと input_base: confirmed_dates のプログラムは空配列（後者は buildConfirmedReminders）。
- * - version.shipping.separate_item が true なら、郵送の必着条件を label の末尾に付けず、
- *   「その月に申し込んだ場合の郵送の到着期限」を type: return_shipping の別項目にする。
- *   false なら従来どおり、return のときだけ label の末尾に必着条件を付ける。
+ * - version.shipping.separate_item が true なら、郵送の条件を label の末尾に付けず、
+ *   「その月に申し込んだ場合の郵送の期限」を type: return_shipping の別項目にする
+ *   （名前は arrival で変わる：到着期限／回収・査定の完了期限／返送期限／郵送返却の期限。shippingItemLabel）。
+ *   false なら従来どおり、return のときだけ label の末尾に郵送の条件（LOGIC_SHIPPING_NOTES）を付ける。
  */
 function buildProgramReminders(program, base, versionCode) {
   // 計算しないプログラム（manual_only）と、確認した日付から作るプログラム（confirmed_dates）は対象外
@@ -241,21 +270,24 @@ function buildProgramReminders(program, base, versionCode) {
       if (arrivalDate) {
         out.push({
           type: 'return_shipping',
-          label: prefix + '郵送返却の到着期限（' + formatJpYm(ym) + 'に返却を申し込んだ場合）',
+          label: shippingItemLabel(prefix, ym, arrival),
           due_date: arrivalDate,
           notify_offsets: [7, 0]
         });
       }
     } else if (w.from_month != null) {
       var startYm = monthIndexToYm(baseYm, w.from_month, version.anchor);
-      out.push({
+      var start = {
         type: 'return_start',
         label: w.show_month
           ? prefix + w.from_month + 'か月目（' + formatJpYm(startYm) + '）＝' + w.label
           : prefix + w.label,
         due_date: firstDayOfMonth(startYm),
         notify_offsets: [0]
-      });
+      };
+      // 開始の当日の知らせの文を窓ごとに変えたいとき（例：タイプによって使える月が違う）。なければ formatDigest の共通の文
+      if (w.start_text) start.start_text = String(w.start_text);
+      out.push(start);
     }
   }
   return out;
@@ -451,7 +483,8 @@ function formatDigest(items, todayStr) {
     var r = it.reminder;
     var left = it.daysLeft != null ? it.daysLeft : it.offset;
     var when;
-    if (r.type === 'return_start' && left === 0) when = '今日からお得に返却できます';
+    // 開始の当日：窓に start_text があればそれ（全員に当てはまるとは限らない開始）、なければ共通の文
+    if (r.type === 'return_start' && left === 0) when = r.start_text || '今日からお得に返却できます';
     else if (r.type === 'return_milestone') when = left === 0 ? '今日がこの月の最終日です' : 'この月の終わりまであと' + left + '日';
     else when = offsetText_(left);
     lines.push('■' + r.label);
@@ -473,7 +506,12 @@ function formatList(reminders, todayStr) {
   if (!list.length) return '登録されている期限はありません。';
   var lines = ['【登録中の期限】'];
   list.forEach(function (r) {
-    lines.push('・' + formatJpDate(r.due_date) + '　' + r.label + '（' + offsetText_(daysBetween(todayStr, r.due_date)) + '）');
+    var left = daysBetween(todayStr, r.due_date);
+    // 開始の日は期限ではないので「あとN日」と書かない。目安の月も期限とは書かない
+    var t = r.type === 'return_start' ? (left === 0 ? '今日から' : left + '日後から')
+      : r.type === 'return_milestone' ? '目安'
+      : offsetText_(left);
+    lines.push('・' + formatJpDate(r.due_date) + '　' + r.label + '（' + t + '）');
   });
   lines.push('');
   lines.push('※情報は変わることがあります。必ず公式サイトで確認してください。');
@@ -617,7 +655,7 @@ if (typeof module !== 'undefined' && module.exports) {
     programInputBase: programInputBase, isManualOnly: isManualOnly, isValidProgramBase: isValidProgramBase, formatJpYm: formatJpYm,
     formatJpYmd: formatJpYmd, estimateWindows: estimateWindows, buildConfirmedReminders: buildConfirmedReminders,
     findSameConfirmedContract: findSameConfirmedContract, planApplyDate: planApplyDate,
-    shippingArrivalDate: shippingArrivalDate, buildProgramReminders: buildProgramReminders,
+    shippingArrivalDate: shippingArrivalDate, shippingItemLabel: shippingItemLabel, buildProgramReminders: buildProgramReminders,
     buildOptionReminder: buildOptionReminder, buildDiscountReminder: buildDiscountReminder,
     buildCustomReminder: buildCustomReminder, selectDueToday: selectDueToday, formatDigest: formatDigest,
     formatList: formatList, selectPurgeTargets: selectPurgeTargets, splitForLine: splitForLine, findStaleVersions: findStaleVersions,

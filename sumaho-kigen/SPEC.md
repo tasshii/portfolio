@@ -125,7 +125,8 @@ sumaho-kigen/
 ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で排他する。
 
 ## スクリプトプロパティ
-`CHANNEL_ACCESS_TOKEN`（Messaging API）、`LIFF_CHANNEL_ID`（LINEログインチャネルID。IDトークン検証の client_id）、`LIFF_URL`、`PLANS_URL`、`ADMIN_USER_ID`（作者の LINE userId。警告の送り先）
+`CHANNEL_ACCESS_TOKEN`（Messaging API）、`LIFF_CHANNEL_ID`（LINEログインチャネルID。IDトークン検証の client_id）、`LIFF_URL`、`PLANS_URL`、`ADMIN_USER_ID`（作者の LINE userId。警告の送り先）、`ADMIN_EMAIL`（任意。エラーのお知らせのメール送り先）。
+プログラムが自分で使うもの：`NOTIFY_RUN`（その日の通知の進み具合の JSON）、`WARNED_MONTH`、`ALERTED_<種類>`（エラーのお知らせを送った日）、`BACKUP_SLOT_0〜2`（バックアップの日付）
 
 ## LIFF → GAS API（gas/api.js）
 - 呼び出し方：`fetch(GAS_URL, {method: "POST", headers: {"Content-Type": "text/plain;charset=utf-8"}, body: JSON.stringify({action, idToken, ...})})`
@@ -133,6 +134,9 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
 - レスポンス：`{ok: true, data}` または `{ok: false, error: "メッセージ"}`。HTTP ステータスは常に 200（GAS の制約）。
 - サーバー側で必ず `https://api.line.me/oauth2/v2.1/verify` に id_token と client_id を送って検証し、返ってきた `sub` を userId として使う。クライアントが送ってきた userId は信用しない。
 - 最初の API 呼び出しで users に upsert し、last_active_at を更新する。
+- IDトークンは、先に手元で payload の形・aud・iss（`https://access.line.me`）・exp・sub を確かめ（`precheckIdToken`）、LINE の verify API で確かめたものはトークンの SHA-256 をキーに期限まで（最長6時間）CacheService に置く。
+- 回数制限（CacheService で数える）：キャッシュにないトークンを verify API に確かめに行く回数は全員の合計で1分60回・1時間400回まで（UrlFetch の1日の上限を残すため）、確認のあとは1人あたり1分30回・1時間300回まで。超えたら `RATE_LIMITED`。
+- 想定外のエラーは `SERVER_ERROR` を返し、作者にお知らせする（1日1回まで。userId は書かない）。
 
 | action | 入力 | 出力 data |
 |---|---|---|
@@ -160,10 +164,15 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
 
 ## 毎日の通知（gas/notify.js）
 - `dailyNotify()` を毎日 9 時（JST）の時間主導トリガーで実行する。
-- 今月の送信数が 150 を超えていたら `degraded = true` にする。180 を超えたら ADMIN_USER_ID に警告を送る（その月に1回だけ）。
-- 通知を ON にしているユーザーごとに `selectDueToday` を実行し、1通にまとめて push する。送信に成功したら sent_log と send_log を更新する。
-- 毎月1日：checked_at が 90日以上前の版があれば、ADMIN_USER_ID に知らせる。
-- 毎日：last_active_at が 365日以上前のユーザーのデータを削除する。
+- その日の進み具合は `NOTIFY_RUN` に保存し、動かすかどうかは `planNotifyRun`、終わったあとは `finishNotifyRun`（logic.js）で決める。
+- その日の1回目の最初に `backupSheets`（store.js）で4シートを非表示シート `bk{0,1,2}_*` に写す（日ごとに順番に上書きし、直近3日分が残る）。続けて `clearStaleBackups` で、3日より古い写しと日付の記録がない（書きかけの）写しの中身を消す。
+- 今月の送信数が 150 を超えていたら `degraded = true` にする。その日に一度縮退したら `NOTIFY_RUN` に残し、やり直しでも縮退のまま送る。180 を超えたら ADMIN_USER_ID に警告を送る（その月に1回だけ）。
+- 通知を ON にしているユーザーごとに `selectDueToday` を実行し、1通にまとめて push する。送信に成功したら sent_log と send_log を更新する。1人の失敗（例外を含む）は数えて、次の人へ進む。
+- push には、人・日付・内容から作った `X-Line-Retry-Key`（`notifyIdentity` → SHA-256 → `retryKeyFromBytes`）を付ける。LINE が 409（同じキーで受付済み）を返したら送信済みとして扱う。
+- 4分30秒を過ぎたら途中でやめる。送れなかった人がいる・途中でやめたときは、`dailyNotifyResume` の一回限りのトリガーを予約して同じ日のうちに続きをする（時間切れは1分後、失敗は30分後。1日4回まで）。強制終了に備えて、毎回の最初に10分後のやり直しを予約しておき、終わったら入れ直す。4回で終わらなければ作者に知らせる。ロックが空かなかったときは1分後のやり直しを予約する。やり直しの予約に失敗したときも作者に知らせる。送ったあと sent_log の記録に失敗した人も「送れなかった人」に数え、やり直しで同じキーを送って（409）記録する。
+- 送り終えたら：毎月1日は checked_at が 90日以上前の版を ADMIN_USER_ID に知らせ、毎日 last_active_at が 365日以上前のユーザーのデータを削除する。失敗しても同じ日にはやり直さず、作者に知らせる。
+- 作者へのエラーのお知らせ（`alertAdmin_`）は ADMIN_EMAIL があればメール、なければ月5通まで・今月150通未満のときだけ ADMIN_USER_ID に LINE で送る。同じ種類は1日1回まで（送る前に印を付ける）。
+- 行の削除（`removeWhere_`）は、2行目から最後の行までを「残す行＋空の行」で1回で書き直す。行を足すときは、シートの行数が足りなければ先に増やす（`ensureRows_`）。契約の削除は reminders を先に消す。
 
 ## LIFF 画面（liff/）
 - `config.js`：`window.APP_CONFIG = {LIFF_ID: "", GAS_URL: "", PLANS_URL: "../data/plans.json", LINE_ADD_FRIEND_URL: ""}`

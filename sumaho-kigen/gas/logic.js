@@ -520,6 +520,94 @@ function findStaleVersions(plans, todayStr, days) {
   return out;
 }
 
+// ---------- 毎日の通知の実行管理 ----------
+
+var NOTIFY_MAX_RUNS_PER_DAY = 4;          // 最初の1回＋やり直し3回まで
+var NOTIFY_RUN_LEASE_MS = 7 * 60 * 1000;  // 実行中の印の有効時間（GAS の実行は最長6分）
+
+/**
+ * 今日の通知を動かすかどうかを決める。state は Script Properties に保存している JSON（なければ null）。
+ * 返り値 {run, reason, state}。run が true のときの state は、実行中の印を付けた新しい状態。
+ * - 日付が変わっていれば、今日の1回目として動かす
+ * - 今日の分が終わっていれば動かさない（done）
+ * - 別の実行が動いている最中なら動かさない（running）
+ * - 今日の実行回数が上限に達していれば動かさない（max_runs）
+ */
+function planNotifyRun(state, todayStr, nowMs, maxRuns) {
+  var max = maxRuns || NOTIFY_MAX_RUNS_PER_DAY;
+  if (!state || state.date !== todayStr) {
+    return { run: true, reason: 'first', state: { date: todayStr, runs: 1, done: false, side_done: false, backup_done: false, running_since: nowMs } };
+  }
+  if (state.done) return { run: false, reason: 'done', state: state };
+  if (state.running_since && nowMs - state.running_since < NOTIFY_RUN_LEASE_MS) return { run: false, reason: 'running', state: state };
+  if ((state.runs || 0) >= max) return { run: false, reason: 'max_runs', state: state };
+  var next = JSON.parse(JSON.stringify(state));
+  next.runs = (state.runs || 0) + 1;
+  next.running_since = nowMs;
+  return { run: true, reason: 'resume', state: next };
+}
+
+/**
+ * 1回の実行が終わったあとの状態と、やり直しの要否を決める。
+ * result: {failed: 送れなかった人数, timedOut: 時間切れで途中でやめたか, sideDone: 月初の確認・自動削除が済んだか}
+ * 返り値 {state, resumeAfterMs}。resumeAfterMs が null ならやり直さない。
+ * 時間切れは1分後、送信の失敗は30分後にやり直す（同じ日のうちに。期限当日の通知を取りこぼさないため）。
+ */
+function finishNotifyRun(state, result, maxRuns) {
+  var max = maxRuns || NOTIFY_MAX_RUNS_PER_DAY;
+  var next = JSON.parse(JSON.stringify(state));
+  next.running_since = 0;
+  next.failed = result.failed || 0;
+  if (result.sideDone) next.side_done = true;
+  next.done = !result.timedOut && !next.failed && !!next.side_done;
+  var resumeAfterMs = null;
+  if (!next.done && (next.runs || 0) < max) resumeAfterMs = result.timedOut ? 60 * 1000 : 30 * 60 * 1000;
+  return { state: next, resumeAfterMs: resumeAfterMs };
+}
+
+/**
+ * LINE の X-Line-Retry-Key 用の UUID を、SHA-256 などのバイト列（-128〜127 の数の配列でもよい）から作る。
+ * 同じ人・同じ日・同じ内容なら同じキーになるので、やり直しで同じ通知が二重に届かない
+ * （LINE は同じキーの2回目を 409 で断る）。
+ */
+function retryKeyFromBytes(bytes) {
+  var hex = (bytes || []).slice(0, 16).map(function (b) {
+    var v = (Number(b) + 256) % 256;
+    return (v < 16 ? '0' : '') + v.toString(16);
+  }).join('');
+  while (hex.length < 32) hex += '0';
+  // UUID v4 の形にする（version と variant のビットを合わせる）
+  var variant = ((parseInt(hex.charAt(16), 16) & 0x3) | 0x8).toString(16);
+  return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-4' + hex.slice(13, 16) + '-' + variant + hex.slice(17, 20) + '-' + hex.slice(20, 32);
+}
+
+/** 通知の重複防止キーの元になる文字列（人・日付・送る reminder と offset） */
+function notifyIdentity(userId, todayStr, items) {
+  var parts = (items || []).map(function (it) {
+    return it.reminder.reminder_id + ':' + (it.markOffsets || [it.offset]).slice().sort(function (a, b) { return a - b; }).join(',');
+  }).sort();
+  return userId + '|' + todayStr + '|' + parts.join(';');
+}
+
+/**
+ * IDトークンの payload を手元で確かめる（署名は見ないので、本物かどうかは LINE の verify API で確かめる）。
+ * 宛先（aud）が LIFF のチャネル、発行元（iss）が LINE、期限（exp）が切れていない、sub が LINE の userId の形。
+ */
+function precheckIdToken(payload, clientId, nowMs) {
+  if (!payload || typeof payload !== 'object') return false;
+  if (String(payload.aud) !== String(clientId)) return false;
+  if (payload.iss !== 'https://access.line.me') return false;
+  var exp = Number(payload.exp);
+  if (!isFinite(exp) || exp * 1000 <= nowMs) return false;
+  return typeof payload.sub === 'string' && /^U[0-9a-f]{32}$/.test(payload.sub);
+}
+
+/** バックアップの置き場所（0〜2）。日ごとに順番に上書きするので、直近3日分が残る */
+var BACKUP_SLOTS = 3;
+function backupSlot(todayStr) {
+  return dateToDayNumber_(todayStr) % BACKUP_SLOTS;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     pad2: pad2, isValidDateStr: isValidDateStr, isValidYm: isValidYm, isLeapYear: isLeapYear,
@@ -532,6 +620,8 @@ if (typeof module !== 'undefined' && module.exports) {
     shippingArrivalDate: shippingArrivalDate, buildProgramReminders: buildProgramReminders,
     buildOptionReminder: buildOptionReminder, buildDiscountReminder: buildDiscountReminder,
     buildCustomReminder: buildCustomReminder, selectDueToday: selectDueToday, formatDigest: formatDigest,
-    formatList: formatList, selectPurgeTargets: selectPurgeTargets, splitForLine: splitForLine, findStaleVersions: findStaleVersions
+    formatList: formatList, selectPurgeTargets: selectPurgeTargets, splitForLine: splitForLine, findStaleVersions: findStaleVersions,
+    planNotifyRun: planNotifyRun, finishNotifyRun: finishNotifyRun, retryKeyFromBytes: retryKeyFromBytes,
+    notifyIdentity: notifyIdentity, backupSlot: backupSlot, precheckIdToken: precheckIdToken
   };
 }

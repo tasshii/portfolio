@@ -10,7 +10,7 @@
 | `gas/` | バックエンド（Google Apps Script） |
 | `liff/` | 画面（LINE 内で開く Web ページ。Cloudflare Pages で公開） |
 | `data/plans.json` | キャリアの返却プログラム定義と格安SIMの料金帯 |
-| `test/` | 期限計算のテスト |
+| `test/` | 期限計算のテストと、毎日の通知・回数制限・バックアップのテスト（`gas-harness.js` は GAS の代わりの偽物） |
 
 ## まず試す（LINE の設定なし）
 `liff/config.js` の `LIFF_ID` が空のときは「デモモード」で動く。データはブラウザ内（localStorage）だけに保存される。

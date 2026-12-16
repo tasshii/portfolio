@@ -376,3 +376,25 @@ input[type="radio"], input[type="checkbox"] { width: 22px; height: 22px; accent-
 .field-error { color: var(--danger); font-size: 0.9rem; margin: 4px 0 0; min-height: 1em; }
 .field-error:empty { display: none; }
 .user-note { color: var(--warn-text); }
+
+/* カレンダー版：登録した直後の「カレンダーに追加」 */
+.next-step { border: 2px solid var(--primary); background: #fafdfb; }
+.next-step h3 { display: flex; align-items: center; gap: 4px; margin-top: 0; }
+.next-step-list { list-style: none; padding: 0; margin: 0 0 4px; font-size: 0.9rem; }
+.next-step-list li { padding: 4px 0; border-top: 1px dashed var(--border); overflow-wrap: anywhere; }
+.badge-unadded { background: var(--warn-bg); color: var(--warn-text); border-color: #c79400; font-weight: 700; }
+.badge-added { background: #eceef0; color: var(--muted); }
+#unadded-banner p { margin-bottom: 4px; }
+
+/* データの読み込み（ファイル選択をボタンの見た目にする） */
+.file-label { display: flex; align-items: center; justify-content: center; cursor: pointer; }
+#backup-file:focus-visible + .file-label { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* カレンダーに入ったかの確認（カレンダー版） */
+.cal-confirm { border: 2px solid var(--focus); background: #f5f8fe; }
+.cal-confirm h3 { margin-top: 0; }
+.ics-dialog .cal-confirm { margin-bottom: 16px; }
+/* カレンダーに残っている古い予定の案内 */
+.stale-line { display: block; color: var(--danger); font-weight: 700; margin-top: 2px; }
+.notice-danger { background: var(--danger-soft); color: var(--danger); }
+.notice-danger ul { margin: 0 0 8px; padding-left: 1.2em; }

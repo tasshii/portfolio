@@ -2,6 +2,10 @@
 
 企画は `PLAN.md`。この文書は実装の取り決め。変更するときは全担当に影響するので、必ずメイン（統括）に相談すること。
 
+## 2つの版（2026-12-16〜）
+- **カレンダー版（標準）**：`liff/config.js` の `NOTIFY_MODE: "calendar"`（または `LIFF_ID` が空）。画面はブラウザの中だけで動き、データは端末の localStorage にだけ保存する。API（GAS）も LINE も呼ばない。期限のお知らせは、利用者が「カレンダーに追加」した予定の通知（.ics の VALARM）で届く。公開に必要なのは静的なファイルの配信（Cloudflare Pages）だけ。詳しくは下の「カレンダー版」。
+- **LINE 版（任意）**：`NOTIFY_MODE: "line"` かつ `LIFF_ID` あり。以下の「スプレッドシート」「LIFF → GAS API」「LINE Webhook」「毎日の通知」は LINE 版だけの取り決め。LINE の無料枠（月200通）が小さいため標準から外したが、コードは残し、設定で戻せるようにしている。
+
 ## ディレクトリ
 ```
 sumaho-kigen/
@@ -17,9 +21,12 @@ sumaho-kigen/
     line.js              … LINE API 呼び出し（push / reply / IDトークン検証 / プロフィール取得）
     notify.js            … 毎日の通知（時間主導トリガー）
     setup.js             … 初期化（シート作成・トリガー登録）
-  liff/                  … LIFF の画面（Cloudflare Pages で公開する静的ファイル）
+  liff/                  … 画面（Cloudflare Pages で公開する静的ファイル）
     index.html, app.js, style.css, config.js, privacy.html, terms.html
-  test/                  … Node のテスト（`node --test 'sumaho-kigen/test/*.test.js'`）
+    calc.js              … 期限計算（logic.js と同じ規則。Node でテストする）
+    ics.js               … .ics と Google カレンダーのリンク（純粋関数。Node でテストする）
+    backup.js            … データの書き出し・読み込みの確認（純粋関数。Node でテストする）
+  test/                  … Node のテスト（`cd sumaho-kigen && node --test test/*.test.js`。ディレクトリを渡すと失敗する）
   docs/SETUP.md          … 利用者（作者）向けの登録・デプロイ手順
 ```
 リポジトリのルートを Cloudflare Pages で公開する（ビルドなし、本番ブランチは main。GitHub Pages は商用目的の利用制限があるため使わない）。そのため LIFF の URL は
@@ -178,8 +185,31 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
 - 作者へのエラーのお知らせ（`alertAdmin_`）は ADMIN_EMAIL があればメール、なければ月5通まで・今月150通未満のときだけ ADMIN_USER_ID に LINE で送る。同じ種類は1日1回まで（送る前に印を付ける）。
 - 行の削除（`removeWhere_`）は、2行目から最後の行までを「残す行＋空の行」で1回で書き直す。行を足すときは、シートの行数が足りなければ先に増やす（`ensureRows_`）。契約の削除は reminders を先に消す。
 
-## LIFF 画面（liff/）
-- `config.js`：`window.APP_CONFIG = {LIFF_ID: "", GAS_URL: "", PLANS_URL: "../data/plans.json", LINE_ADD_FRIEND_URL: ""}`
+## カレンダー版（liff/。標準）
+- 版の判定：`calendarMode = !(NOTIFY_MODE === 'line' && LIFF_ID)`。カレンダー版では LIFF SDK を読み込まず、友だち確認・起動画面（launcher）・通知の ON/OFF を出さない。
+- 出し分け：index.html の `data-only="line"` / `data-only="calendar"` の要素を、起動時に `applyModeVisibility()` が出し分ける。カレンダー版の画面には「LINE」「友だち」「デモ」の語を出さない（test/ics-backup.test.js で確認）。
+- 保存：登録データは localStorage の `sumahoKigen.demoState.v1`（名前は以前のデモモードのまま。保存済みのデータを引き継ぐため）に `{notifyEnabled, contracts, reminders}` の形で保存する。登録・削除・申込日の追加は、画面の中の `Local.handle(action, payload)` が gas/api.js と同じ規則で行う（同じ action 名・同じエラーコード）。上限は期限100件。
+- カレンダーで確認した印：`sumahoKigen.calendarAdded.v1` に `{reminder_id: {sig: Ics.signature(reminder), date: 追加したときの期限の日}}`（以前の形式の文字列 `{reminder_id: 目印}` も読める）。.ics のダウンロード・コピー・Google カレンダーのリンクを押しただけでは付けない。押したあとに「カレンダーに予定と通知が入ったのを確認しましたか？」（はい／まだ）を一覧の上と「うまく追加できないとき」の画面に出し、「はい」のときだけ付ける。Google のリンクで追加した分には「通知は付かないので自分で足してから『はい』」と出す。日付・名前・通知の日が変わると目印が合わなくなり、「カレンダー未追加」に戻る（申込日の変更など）。
+- 古い予定の案内：確認済みの期限の中身が変わったとき（印の sig が今と違う）、または確認済みの期限を削除したときは、「カレンダーに古い予定が残っています」に古い日付と名前を出す（削除・上書きした分は `sumahoKigen.calendarStale.v1` に `[{date, label}]` で残す）。「古い予定を消しました」で閉じる。過ぎた日付のものは出さない。「あと1ステップ」にも赤字で出す。削除の確認文にも「カレンダーの予定は消えない」と書く。
+- 一覧：今日以降の期限に「カレンダー未追加」または「カレンダーで確認済み」のバッジ。未追加が1件以上あれば「カレンダーに追加していない期限がN件あります」と「未追加の分をカレンダーに追加」を出す。
+- 登録した直後：一覧の先頭に「あと1ステップ：カレンダーに追加」を出す（このアプリは通知を送らず、追加しないとお知らせが届かないことを説明）。ボタン1つで、いま登録した期限（今日以降のもの）の .ics を開く。申込日を追加・変更して回収・査定完了期限が増えた・変わったときも出す。
+- 一覧の上のまとめて追加のボタン：まずはカレンダーで確認していない今日以降の期限だけ（重複を避ける）。全部確認済みのときだけ、「すでにカレンダーにある予定は、もう1件増えることがあります」と確かめてから今日以降の全部。期限が過ぎたものは入れない。
+- うまく追加できないとき（ダイアログ）：.ics をもう一度ダウンロード／Google カレンダーに1件ずつ（リンク。**この方法では通知を設定できない**と画面に書く）／.ics の内容をコピー。LINE の中のブラウザと、iPhone のホーム画面から開いたとき（ダウンロードが届かないことが多い）は、最初からこのダイアログを出す。どの方法でも、押しただけでは印を付けず、上の確認の質問を出す。Google のリンクは参照元を送らない（`noreferrer`／`referrerpolicy="no-referrer"`）。
+- .ics（`liff/ics.js`）：
+  - 終日イベント（`DTSTART;VALUE=DATE` と翌日の `DTEND`）、`UID:{reminder_id}-{Ics.signature(reminder)}@sumaho-kigen`（内容が変われば別の予定になる）、`TRANSP:TRANSPARENT`、行末 CRLF、1行75オクテットで折り返し（マルチバイト文字の途中で切らない）、TEXT は `\ ; , 改行` をエスケープし、ほかの制御文字は消す。
+  - 通知（VALARM、`ACTION:DISPLAY`）は reminder の `notify_offsets` ごとに1つ（重複・不正な値は除く。ない場合は 30・7・0日前）。開始の日（`return_start`）はカウントダウンにせず、当日の1つだけ（文は start_text）。
+  - 時刻は「N日前の朝9時（端末の時刻）」。TRIGGER は終日の開始（0:00）からの相対で、当日 `PT9H`、1日前 `-PT15H`、N日前 `-P{N-1}DT15H`（7日前 `-P6DT15H`、30日前 `-P29DT15H`）。iPhone のカレンダーが終日の予定の通知を書き出すときと同じ形で、RFC 5545 で書ける形（`-P30DT-9H` のような符号の混在は書けない）。理由と制限は docs/SETUP.md「カレンダーの通知（VALARM）」。
+  - 書き出す日（今日）より前になる通知は付けない（過去の通知が一度に鳴らないように）。前の日までの通知が1つも残らないときは、前日の朝9時が今日以降なら「1日前」（`-PT15H`）を足す（当日の通知も残す。開始の日は除く）。画面の「通知：…」は同じ関数（`Ics.alarmDays` / `selectAlarms`）から作るので、ファイルの中身と必ず一致する。
+- データの書き出し・読み込み（設定。`liff/backup.js`）：
+  - 書き出し：`{format: "sumaho-kigen-backup", version: 1, exported_at, contracts, reminders, calendar_added}` の JSON をファイルで保存（できない環境ではコピー用のダイアログ）。
+  - 読み込み：ファイル選択または貼り付け。`Backup.parse` が形式・版・件数（期限100件・契約100件まで）・ID（英数字とハイフン64文字まで、重複なし）・キャリアとプログラムのコード・期限の種類・名前（300文字まで、空と制御文字は不可）・日付（実在する日、2000〜2100年）・通知の日（0〜366の整数、1〜5個、重複なし）・契約とのつながり・確認済みの印（`{sig: 8桁の16進数, date}`、または以前の形式の8桁の文字列）を確かめ、1つでもおかしければ全体を読み込まない。知らない項目は捨て、決まった項目だけで作り直す。名前の表には `Object.create(null)` を使い、`toString` などの ID がすり抜けないようにする。読み込む前に、置き換える件数を示して確認する。確認済みの印があるときは「この端末のカレンダーに前の予定（通知つき）がすでに入っていますか？」を聞き、「入っていない」なら印を引き継がない。
+  - 設定画面に、ブラウザのデータを消したり端末を替えたりすると登録が消えること、Safari ではしばらく開かないとデータが消えることがあること、書き出して保管することを書く。起動時に `navigator.storage.persist()` を頼む（失敗しても無視）。
+- 保存に失敗したとき（容量オーバーなど）：画面に「この端末に保存できませんでした…」を出す（`api` の `.catch`、印の保存）。
+- 設定：「お知らせのしくみ」の説明（期限を削除してもカレンダーの予定は消えない）、データのバックアップ、「すべてのデータを削除」（端末のデータと追加済みの印を消す）。通知の ON/OFF は出さない。
+- 規約・ポリシー（terms.html / privacy.html）はカレンダー版の内容（LINE なし、サーバーに保存しない、localStorage、Cloudflare のアクセス記録、Google カレンダーのリンクを押したときだけ Google に渡す、.ics は端末で作る、アフィリエイトと ASP の Cookie、解析タグなし）。改定したら app.js の `CONSENT_VERSION` を上げる（2026-12-16）。LINE 版に戻すときは、規約・ポリシーも LINE 版の内容に書き直すこと（git の履歴に 2026-12-09 版がある）。
+
+## LIFF 画面（liff/。LINE 版）
+- `config.js`：`window.APP_CONFIG = {NOTIFY_MODE: "calendar", PLANS_URL: "../data/plans.json", LIFF_ID: "", GAS_URL: "", LINE_ADD_FRIEND_URL: ""}`。LINE 版は `NOTIFY_MODE: "line"` にして LIFF_ID・GAS_URL・LINE_ADD_FRIEND_URL を入れる
 - `calc.js`：期限計算（logic.js と同じ規則）。ブラウザでは `window.Calc`、Node では `module.exports`
 - 友だち確認：LIFF の初期化後に `liff.getFriendship()` を呼び、友だちでなければ登録画面の代わりに「通知を受け取るには、公式アカウントの友だち追加が必要です」と追加ボタン（`LINE_ADD_FRIEND_URL` を `liff.openWindow` で開く）を出す。API が `NOT_FRIEND` を返したときも同じ案内を出す
 - 画面（1ページの SPA、タブかセクションで切り替え）：
@@ -189,7 +219,7 @@ ID は `Utilities.getUuid()`。書き込みは `LockService.getScriptLock()` で
   4. 割高診断：月額料金の帯とデータ使用量の帯を選ぶ → plans.json の mvno_bands と比べて、節約できる額の目安を出す。「PR」表記と根拠（データの日付・計算方法）を示す。affiliate_links は url があるものだけ表示する。サーバーへの送信・保存はしない
   5. 設定：通知の ON/OFF、全データ削除（確認ダイアログあり）
 - 期限の計算結果はサーバーから返ってきたものを表示する。プレビュー用の計算は、plans.json を使って画面側でも簡易に行ってよい。
-- `LIFF_ID` が空の場合、または URL に `?demo=1` がある場合は「デモモード」にする。API を呼ばず、友だち確認もせず、データは localStorage に保存して動かす（作者が動作を確認するため）。
+- LINE 版で URL に `?demo=1` がある場合は「デモモード」にする（右上に「デモモード」のバッジ）。API を呼ばず、友だち確認もせず、データは localStorage に保存して動かす（作者が動作を確認するため）。`LIFF_ID` が空のときは、デモモードではなくカレンダー版として動く。
 - `LIFF_ID` があれば、通常のブラウザでも LIFF として動かす（未ログインなら `liff.login()`）。`liff.init` に失敗したら「読み込みに失敗しました。LINE を再起動してください」と表示し、デモモードにはしない。
-- スマホ優先のレスポンシブ。外部ライブラリは LIFF SDK（`https://static.line-scdn.net/liff/edge/2/sdk.js`）だけ。
+- スマホ優先のレスポンシブ。外部ライブラリは LIFF SDK（`https://static.line-scdn.net/liff/edge/2/sdk.js`）だけ（カレンダー版では読み込まない）。
 - 免責文「情報は◯年◯月時点。必ず公式サイトで確認を」を常に表示する。

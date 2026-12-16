@@ -22,7 +22,7 @@
   <header class="app-header">
     <div class="header-row">
       <h1 class="app-title">スマホ期限リマインダー</h1>
-      <span id="mode-badge" class="badge badge-demo" hidden>デモモード</span>
+      <span id="mode-badge" class="badge badge-demo" data-only="line" hidden>デモモード</span>
     </div>
     <p id="disclaimer" class="disclaimer">情報は掲載時点のものです。必ず公式サイトで確認してください。</p>
   </header>
@@ -54,9 +54,13 @@
     <!-- 1. 初回の同意 -->
     <section id="consent" class="card" aria-labelledby="consent-title" hidden>
       <h2 id="consent-title">はじめに</h2>
-      <p>キャリアの端末返却期限や、無料オプションの解約日などを登録しておくと、期限の前に LINE でお知らせします。</p>
+      <p data-only="line" hidden>キャリアの端末返却期限や、無料オプションの解約日などを登録しておくと、期限の前に LINE でお知らせします。</p>
+      <p data-only="calendar">キャリアの端末返却期限や、無料オプションの解約日などを計算して、あなたのスマホのカレンダーに予定として追加できます。期限が近づくと、カレンダーの通知でお知らせが届きます。</p>
       <ul class="plain-list">
-        <li>保存するのは LINE の userId と、あなたが登録した期限の情報だけです。氏名や電話番号は取得しません。</li>
+        <li data-only="line" hidden>保存するのは LINE の userId と、あなたが登録した期限の情報だけです。氏名や電話番号は取得しません。</li>
+        <li data-only="calendar">登録した内容は、この端末のブラウザの中にだけ保存します。運営者のサーバーには送りません。氏名や電話番号は取得しません。</li>
+        <li data-only="calendar"><strong>このアプリ自体は通知を送りません。</strong>登録したら「カレンダーに追加」まで行ってください。</li>
+        <li data-only="calendar">ブラウザのデータを消したり、スマホを買い替えたりすると、登録が消えます。「設定」からデータを書き出しておけます。</li>
         <li>期限の計算は目安です。必ず各社の公式サイトで確認してください。</li>
         <li>割高診断には広告（PR）を含みます。</li>
       </ul>
@@ -87,8 +91,43 @@
           <h2>期限の一覧</h2>
           <button type="button" id="ics-all" class="btn btn-secondary btn-small">すべてカレンダーに追加（.ics）</button>
         </div>
+
+        <!-- カレンダーに追加の操作のあと：予定と通知が入ったかを利用者に確かめてもらう（カレンダー版。中身は app.js が作る） -->
+        <section id="cal-confirm" class="card cal-confirm" tabindex="-1" hidden></section>
+
+        <!-- 変更・削除した期限の古い予定がカレンダーに残っているとき（カレンダー版） -->
+        <div id="stale-banner" class="notice notice-danger" role="region" aria-label="カレンダーに残っている古い予定のお知らせ" hidden>
+          <p><strong>カレンダーに古い予定が残っています。</strong>カレンダーのアプリで、次の予定を消してください。</p>
+          <ul id="stale-list"></ul>
+          <div class="card-actions">
+            <button type="button" id="stale-done" class="btn btn-secondary btn-small">古い予定を消しました</button>
+          </div>
+        </div>
+
+        <!-- 登録した直後：カレンダーに追加する手順（カレンダー版） -->
+        <section id="next-step" class="card next-step" aria-labelledby="next-step-title" tabindex="-1" hidden>
+          <h3 id="next-step-title"><span class="step-no">!</span>あと1ステップ：カレンダーに追加</h3>
+          <p><strong>このアプリは通知を送りません。</strong>カレンダーに追加しないと、期限のお知らせは届きません。</p>
+          <p id="next-step-detail" class="hint"></p>
+          <ul id="next-step-list" class="next-step-list"></ul>
+          <button type="button" id="next-step-add" class="btn btn-primary btn-block">カレンダーに追加</button>
+          <div class="card-actions">
+            <button type="button" id="next-step-help" class="btn btn-ghost btn-small">うまく追加できないとき</button>
+            <button type="button" id="next-step-later" class="btn btn-ghost btn-small">あとで</button>
+          </div>
+        </section>
+
+        <!-- カレンダーに追加していない期限があるとき（カレンダー版） -->
+        <div id="unadded-banner" class="notice notice-warn" role="region" aria-label="カレンダー未追加のお知らせ" hidden>
+          <p id="unadded-text"></p>
+          <div class="card-actions">
+            <button type="button" id="unadded-add" class="btn btn-primary btn-small">未追加の分をカレンダーに追加</button>
+            <button type="button" id="unadded-help" class="btn btn-ghost btn-small">うまく追加できないとき</button>
+          </div>
+        </div>
+        <p id="calendar-note" class="hint" data-only="calendar">期限のお知らせは、カレンダーに追加した予定の通知で届きます（期限の30日前・7日前・当日の朝9時など）。通知が付いたかは、カレンダーのアプリで予定を開いて確かめてください。</p>
         <div id="a2hs-hint" class="hint-banner" role="region" aria-label="ホーム画面に追加のご案内" hidden>
-          <p>次から開きやすくするために、ホーム画面に追加できます。追加したアイコンから、ワンタップで LINE のこの画面を開けます。</p>
+          <p id="a2hs-hint-text">次から開きやすくするために、ホーム画面に追加できます。追加したアイコンから、ワンタップでこの画面を開けます。</p>
           <div class="card-actions">
             <button type="button" id="a2hs-hint-go" class="btn btn-secondary btn-small">追加のしかたを見る</button>
             <button type="button" id="a2hs-hint-close" class="btn btn-ghost btn-small">閉じる</button>
@@ -207,7 +246,7 @@
             <label for="o-until">無料期間の終了日</label>
             <input type="date" id="o-until" required>
           </div>
-          <p class="hint">終了日の3日前と当日にお知らせします。</p>
+          <p class="hint"><span data-only="line" hidden>終了日の3日前と当日にお知らせします。</span><span data-only="calendar">カレンダーに追加すると、終了日の3日前と当日の朝9時に通知が出ます。</span></p>
           <button type="submit" class="btn btn-primary btn-block">登録</button>
         </form>
 
@@ -222,7 +261,7 @@
             <label for="d-month">割引が終わる月</label>
             <input type="month" id="d-month" required placeholder="2027-03" pattern="\d{4}-\d{2}">
           </div>
-          <p class="hint">その月の1日を期限として、30日前と当日にお知らせします。</p>
+          <p class="hint"><span data-only="line" hidden>その月の1日を期限として、30日前と当日にお知らせします。</span><span data-only="calendar">その月の1日を期限として、カレンダーに追加すると30日前と当日の朝9時に通知が出ます。</span></p>
           <button type="submit" class="btn btn-primary btn-block">登録</button>
         </form>
 
@@ -237,7 +276,7 @@
             <label for="c-date">日付</label>
             <input type="date" id="c-date" required>
           </div>
-          <p class="hint">3日前と当日にお知らせします。</p>
+          <p class="hint"><span data-only="line" hidden>3日前と当日にお知らせします。</span><span data-only="calendar">カレンダーに追加すると、3日前と当日の朝9時に通知が出ます。</span></p>
           <button type="submit" class="btn btn-primary btn-block">登録</button>
         </form>
       </section>
@@ -283,7 +322,12 @@
       <!-- 5. 設定 -->
       <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-settings" tabindex="0" hidden>
         <h2>設定</h2>
-        <div class="card">
+        <div class="card" data-only="calendar">
+          <h3>お知らせのしくみ</h3>
+          <p class="hint">このアプリは通知を送りません。期限のお知らせは、カレンダーに追加した予定の通知（アラーム）で届きます。期限を登録したら、そのつど「カレンダーに追加」をしてください。</p>
+          <p class="hint">予定を消したいときは、カレンダーのアプリから消してください（このアプリで期限を削除しても、カレンダーの予定は消えません）。</p>
+        </div>
+        <div class="card" data-only="line" hidden>
           <div class="switch-row">
             <label for="notify-toggle" class="switch-label">
               <span class="switch-title">LINE で通知を受け取る</span>
@@ -294,14 +338,25 @@
         </div>
         <div class="card" id="a2hs-card" aria-labelledby="a2hs-title" tabindex="-1">
           <h3 id="a2hs-title">ホーム画面に追加</h3>
-          <p id="a2hs-desc" class="hint">追加したアイコンから、ワンタップで LINE のこの画面を開けます。</p>
+          <p id="a2hs-desc" class="hint">追加したアイコンから、ワンタップでこの画面を開けます。</p>
           <button type="button" id="a2hs-btn" class="btn btn-primary btn-block" hidden>ホーム画面に追加</button>
           <div id="a2hs-help" class="a2hs-help" hidden></div>
           <button type="button" id="a2hs-open-browser" class="btn btn-secondary btn-block" hidden>ブラウザで開く</button>
         </div>
+        <div class="card" id="backup-card" data-only="calendar" aria-labelledby="backup-title">
+          <h3 id="backup-title">データのバックアップ</h3>
+          <p class="hint">登録した内容は、この端末のブラウザの中にだけ保存されています。<strong>ブラウザのデータ（履歴・Cookie・サイトデータ）を消したり、スマホを買い替えたりすると、登録は消えます。</strong>ときどき書き出して、ファイルを保管しておいてください。</p>
+          <p class="hint">Safari では、しばらく開かないとデータが消えることがあります（カレンダーに入れた予定と通知は残ります）。</p>
+          <button type="button" id="backup-export" class="btn btn-secondary btn-block">データを書き出す</button>
+          <input type="file" id="backup-file" class="sr-only" accept="application/json,.json">
+          <label for="backup-file" class="btn btn-secondary btn-block file-label">データを読み込む</label>
+          <button type="button" id="backup-text" class="btn btn-ghost btn-small">ファイルを使えないとき（コピー・貼り付け）</button>
+          <p class="hint">読み込むと、いまの登録は読み込んだ内容に置き換わります（その前に確認します）。</p>
+        </div>
         <div class="card danger-zone">
           <h3>データの削除</h3>
-          <p>登録した期限と、あなたの LINE userId をすべて削除します。元に戻せません。</p>
+          <p data-only="line" hidden>登録した期限と、あなたの LINE userId をすべて削除します。元に戻せません。</p>
+          <p data-only="calendar">この端末に保存した期限のデータをすべて削除します。元に戻せません。カレンダーに追加した予定は消えないので、カレンダーのアプリから消してください。</p>
           <button type="button" id="delete-all" class="btn btn-danger btn-block">すべてのデータを削除</button>
         </div>
       </section>
@@ -317,9 +372,16 @@
 
   <dialog id="ics-dialog" class="ics-dialog" aria-labelledby="ics-dialog-title">
     <h2 id="ics-dialog-title">カレンダーに追加</h2>
+    <section id="ics-confirm" class="cal-confirm card" hidden></section>
+    <div id="ics-file-block" data-only="calendar">
+      <h3>カレンダーのファイル（.ics）で追加（おすすめ）</h3>
+      <p class="hint">.ics のファイルには、期限の前の通知（アラーム）が入っています。iPhone では「追加」を押してください。Android は、使っているカレンダーのアプリによっては開けなかったり、通知が入らなかったりします。<strong>取り込んだあと、予定を開いて通知が付いているか必ず確かめてください。</strong>付いていなければ、予定の通知を自分で設定してください。</p>
+      <button type="button" id="ics-retry" class="btn btn-primary btn-block">ファイルをもう一度ダウンロード</button>
+    </div>
     <div id="ics-gcal-block">
       <h3>Google カレンダーに1件ずつ追加</h3>
       <p class="hint">リンクを開くと、Google カレンダーの予定作成画面が外部ブラウザで開きます。</p>
+      <p class="notice notice-warn" data-only="calendar"><strong>この方法では通知（アラーム）を設定できません。</strong>Google カレンダーの初期設定の通知だけになるので、追加したあとで予定の通知を確認してください。できれば上の .ics ファイルを使ってください。</p>
       <ul id="ics-gcal" class="gcal-list"></ul>
     </div>
     <h3>ほかのカレンダー（.ics）</h3>
@@ -333,8 +395,23 @@
     </div>
   </dialog>
 
+  <dialog id="backup-dialog" class="ics-dialog" aria-labelledby="backup-dialog-title">
+    <h2 id="backup-dialog-title">コピー・貼り付けで書き出す／読み込む</h2>
+    <p class="hint">書き出すとき：「コピー」を押して、メモアプリなどに貼り付けて保管してください。読み込むとき：保管しておいた内容を下の欄に貼り付けて「読み込む」を押してください。</p>
+    <label for="backup-textarea" class="sr-only">バックアップの内容</label>
+    <textarea id="backup-textarea" rows="8" spellcheck="false" autocomplete="off"></textarea>
+    <p id="backup-status" class="hint" role="status" aria-live="polite"></p>
+    <div class="card-actions">
+      <button type="button" id="backup-copy" class="btn btn-secondary">コピー</button>
+      <button type="button" id="backup-paste-import" class="btn btn-primary">読み込む</button>
+      <button type="button" id="backup-close" class="btn btn-ghost">閉じる</button>
+    </div>
+  </dialog>
+
   <script src="config.js"></script>
   <script src="calc.js"></script>
+  <script src="ics.js"></script>
+  <script src="backup.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

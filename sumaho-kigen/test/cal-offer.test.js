@@ -11,7 +11,7 @@ const app = fs.readFileSync(path.join(root, 'liff', 'app.js'), 'utf8');
 
 test('ポップアップの画面と2つのボタンがある', () => {
   assert.match(html, /<dialog id="cal-offer-dialog"[^>]*aria-labelledby="cal-offer-title"/);
-  assert.match(html, /id="cal-offer-title">カレンダーに追加して、通知を受け取りますか？</);
+  assert.match(html, /id="cal-offer-title">カレンダーに追加しますか？</);
   assert.match(html, /id="cal-offer-add"[^>]*>カレンダーに追加する</);
   assert.match(html, /id="cal-offer-later"[^>]*>あとで</);
   assert.doesNotMatch(html.slice(html.indexOf('cal-offer-dialog'), html.indexOf('id="ics-dialog"')), /LINE|友だち/);

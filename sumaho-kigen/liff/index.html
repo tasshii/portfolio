@@ -89,7 +89,7 @@
       <section id="tab-list" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-list" tabindex="0">
         <div class="section-head">
           <h2>期限の一覧</h2>
-          <button type="button" id="ics-all" class="btn btn-secondary btn-small">すべてカレンダーに追加（.ics）</button>
+          <button type="button" id="ics-all" class="btn btn-secondary btn-small">すべてカレンダーに追加</button>
         </div>
 
         <!-- カレンダーに追加の操作のあと：予定と通知が入ったかを利用者に確かめてもらう（カレンダー版。中身は app.js が作る） -->
@@ -97,7 +97,7 @@
 
         <!-- 変更・削除した期限の古い予定がカレンダーに残っているとき（カレンダー版） -->
         <div id="stale-banner" class="notice notice-danger" role="region" aria-label="カレンダーに残っている古い予定のお知らせ" hidden>
-          <p><strong>カレンダーに古い予定が残っています。</strong>カレンダーのアプリで、次の予定を消してください。</p>
+          <p><strong>古い予定が残っています。</strong><br>カレンダーで、次の予定を消してください。</p>
           <ul id="stale-list"></ul>
           <div class="card-actions">
             <button type="button" id="stale-done" class="btn btn-secondary btn-small">古い予定を消しました</button>
@@ -107,12 +107,16 @@
         <!-- 登録した直後：カレンダーに追加する手順（カレンダー版） -->
         <section id="next-step" class="card next-step" aria-labelledby="next-step-title" tabindex="-1" hidden>
           <h3 id="next-step-title"><span class="step-no">!</span>あと1ステップ：カレンダーに追加</h3>
-          <p><strong>このアプリは通知を送りません。</strong>カレンダーに追加しないと、期限のお知らせは届きません。</p>
+          <p><strong>通知は、スマホのカレンダーから出ます。</strong><br>追加しないと、通知は届きません。</p>
           <p id="next-step-detail" class="hint"></p>
+          <details class="more">
+            <summary>くわしく</summary>
+            <p class="hint">Android は、カレンダーのアプリによって開けなかったり、通知が入らなかったりします。</p>
+          </details>
           <ul id="next-step-list" class="next-step-list"></ul>
           <button type="button" id="next-step-add" class="btn btn-primary btn-block">カレンダーに追加</button>
           <div class="card-actions">
-            <button type="button" id="next-step-help" class="btn btn-ghost btn-small">うまく追加できないとき</button>
+            <button type="button" id="next-step-help" class="btn btn-ghost btn-small">ほかの方法で追加</button>
             <button type="button" id="next-step-later" class="btn btn-ghost btn-small">あとで</button>
           </div>
         </section>
@@ -121,11 +125,11 @@
         <div id="unadded-banner" class="notice notice-warn" role="region" aria-label="カレンダー未追加のお知らせ" hidden>
           <p id="unadded-text"></p>
           <div class="card-actions">
-            <button type="button" id="unadded-add" class="btn btn-primary btn-small">未追加の分をカレンダーに追加</button>
-            <button type="button" id="unadded-help" class="btn btn-ghost btn-small">うまく追加できないとき</button>
+            <button type="button" id="unadded-add" class="btn btn-primary btn-small">まとめて追加</button>
+            <button type="button" id="unadded-help" class="btn btn-ghost btn-small">ほかの方法で追加</button>
           </div>
         </div>
-        <p id="calendar-note" class="hint" data-only="calendar">期限のお知らせは、カレンダーに追加した予定の通知で届きます（期限の30日前・7日前・当日の朝9時など）。通知が付いたかは、カレンダーのアプリで予定を開いて確かめてください。</p>
+        <p id="calendar-note" class="hint" data-only="calendar">通知は、カレンダーに追加した予定から出ます。</p>
         <div id="a2hs-hint" class="hint-banner" role="region" aria-label="ホーム画面に追加のご案内" hidden>
           <p id="a2hs-hint-text">次から開きやすくするために、ホーム画面に追加できます。追加したアイコンから、ワンタップでこの画面を開けます。</p>
           <div class="card-actions">
@@ -303,7 +307,7 @@
         <div class="card basis">
           <h3>判定の根拠</h3>
           <ul class="plain-list">
-            <li>格安SIMの料金の目安：<span id="diag-updated">（読み込み中）</span>時点の当サービスの調べ（data/plans.json）です。</li>
+            <li>格安SIMの料金の目安：<span id="diag-updated">（読み込み中）</span>時点の当サービスの調べです。</li>
             <li>計算方法：選んだ月額料金の帯の下限と上限から、同じデータ量の格安SIMの一般的な月額（目安）を引いて、節約できる額の幅を出しています。12倍した額を1年分の目安としています。</li>
             <li>通話料・オプション料・端末代・解約金や、家族割などの割引は考慮していません。</li>
           </ul>
@@ -324,8 +328,9 @@
         <h2>設定</h2>
         <div class="card" data-only="calendar">
           <h3>お知らせのしくみ</h3>
-          <p class="hint">このアプリは通知を送りません。期限のお知らせは、カレンダーに追加した予定の通知（アラーム）で届きます。期限を登録したら、そのつど「カレンダーに追加」をしてください。</p>
-          <p class="hint">予定を消したいときは、カレンダーのアプリから消してください（このアプリで期限を削除しても、カレンダーの予定は消えません）。</p>
+          <p class="hint">このアプリは通知を送りません。<br>通知は、カレンダーに追加した予定から出ます。</p>
+          <p class="hint">登録したら、そのつど「カレンダーに追加」をしてください。</p>
+          <p class="hint">ここで期限を消しても、カレンダーの予定は残ります。<br>カレンダーのアプリで消してください。</p>
         </div>
         <div class="card" data-only="line" hidden>
           <div class="switch-row">
@@ -371,10 +376,10 @@
   </footer>
 
   <dialog id="cal-offer-dialog" class="ics-dialog cal-offer" aria-labelledby="cal-offer-title" aria-describedby="cal-offer-desc">
-    <h2 id="cal-offer-title">カレンダーに追加して、通知を受け取りますか？</h2>
-    <p id="cal-offer-desc">期限を、通知付きの予定としてスマホのカレンダーに入れます。取り込んだあと、予定に通知が付いているか確かめてください。</p>
+    <h2 id="cal-offer-title">カレンダーに追加しますか？</h2>
+    <p id="cal-offer-desc">期限を、通知付きの予定として入れます。</p>
     <ul id="cal-offer-list" class="next-step-list"></ul>
-    <p class="hint">カレンダーのアプリが開いたら「追加」まで押してください。追加しないと、お知らせは届きません。</p>
+    <p class="hint">カレンダーが開いたら「追加」を押してください。</p>
     <div class="card-actions cal-offer-actions">
       <button type="button" id="cal-offer-add" class="btn btn-primary btn-block">カレンダーに追加する</button>
       <button type="button" id="cal-offer-later" class="btn btn-ghost btn-block">あとで</button>
@@ -385,23 +390,31 @@
     <h2 id="ics-dialog-title">カレンダーに追加</h2>
     <section id="ics-confirm" class="cal-confirm card" hidden></section>
     <div id="ics-file-block" data-only="calendar">
-      <h3>カレンダーのファイル（.ics）で追加（おすすめ）</h3>
-      <p class="hint">.ics のファイルには、期限の前の通知（アラーム）が入っています。iPhone では「追加」を押してください。Android は、使っているカレンダーのアプリによっては開けなかったり、通知が入らなかったりします。<strong>取り込んだあと、予定を開いて通知が付いているか必ず確かめてください。</strong>付いていなければ、予定の通知を自分で設定してください。</p>
-      <button type="button" id="ics-retry" class="btn btn-primary btn-block">ファイルをもう一度ダウンロード</button>
+      <h3>まとめて追加</h3>
+      <p id="ics-file-note" class="hint">ボタンを押して、カレンダーで「追加」を押します。</p>
+      <p class="hint">予定を開いて、通知が付いているか確かめてください。</p>
+      <button type="button" id="ics-retry" class="btn btn-primary btn-block">まとめて追加</button>
+      <details class="more">
+        <summary>くわしく</summary>
+        <p class="hint">通知がなければ、予定に自分で付けてください。</p>
+        <p class="hint">Android は、カレンダーのアプリによって開けなかったり、通知が入らなかったりします。</p>
+      </details>
     </div>
     <div id="ics-gcal-block">
       <h3>Google カレンダーに1件ずつ追加</h3>
-      <p class="hint">リンクを開くと、Google カレンダーの予定作成画面が外部ブラウザで開きます。</p>
-      <p class="notice notice-warn" data-only="calendar"><strong>この方法では通知（アラーム）を設定できません。</strong>Google カレンダーの初期設定の通知だけになるので、追加したあとで予定の通知を確認してください。できれば上の .ics ファイルを使ってください。</p>
+      <p class="hint">日付を押すと、Google カレンダーが開きます。</p>
+      <p class="notice notice-warn" data-only="calendar"><strong>この方法では、このアプリの通知は付きません。</strong><br>追加したら、予定に通知を自分で付けてください。</p>
       <ul id="ics-gcal" class="gcal-list"></ul>
     </div>
-    <h3>ほかのカレンダー（.ics）</h3>
-    <p class="hint">この画面ではファイルを保存できないことがあります。下の内容をコピーして、拡張子 .ics のファイルとして保存すると、カレンダーに取り込めます。</p>
-    <label for="ics-text" class="sr-only">.ics の内容</label>
-    <textarea id="ics-text" readonly rows="8"></textarea>
+    <details class="more">
+      <summary>うまくいかないとき</summary>
+      <p class="hint">予定の中身をコピーして、カレンダー用のファイルに保存できます。</p>
+      <button type="button" id="ics-copy" class="btn btn-secondary btn-small">コピー</button>
+    </details>
+    <!-- コピー用の中身。利用者には見せない（コピーの予備の方法 ta.select() のため、display:none にはしない） -->
+    <textarea id="ics-text" class="sr-only" aria-hidden="true" tabindex="-1" readonly rows="8"></textarea>
     <p id="ics-copy-status" class="hint" role="status" aria-live="polite"></p>
     <div class="card-actions">
-      <button type="button" id="ics-copy" class="btn btn-primary">コピー</button>
       <button type="button" id="ics-close" class="btn btn-secondary">閉じる</button>
     </div>
   </dialog>

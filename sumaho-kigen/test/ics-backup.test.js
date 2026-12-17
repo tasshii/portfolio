@@ -517,13 +517,15 @@ test('画面 M1：押しただけでは「確認済み」にしない。「は�
   assert.ok(fnBody(appJs, 'showIcsText').includes("askCalendarConfirm([r], 'google')"));
   // 質問・はい／まだ・Google の注意
   const fill = fnBody(appJs, 'fillCalendarConfirm');
-  assert.ok(fill.includes('カレンダーに予定と通知が入ったのを確認しましたか？'));
+  assert.ok(fill.includes('カレンダーに入りましたか？'));
+  assert.ok(fill.includes('通知が付いているか確かめてください'));
+  assert.ok(fill.includes('「はい」を押すまで「カレンダー未追加」のままです。'));
   assert.ok(fill.includes("'はい'") && fill.includes("'まだ'"));
   assert.ok(fill.includes('このアプリの通知は付きません'));
   assert.ok(indexHtml.includes('id="cal-confirm"') && indexHtml.includes('id="ics-confirm"'));
   // バッジ名と、ダウンロードの成功を断定しない文
   assert.ok(appJs.includes("'カレンダーで確認済み'") && !appJs.includes('カレンダー追加済み'));
-  assert.ok(appJs.includes('ダウンロードを始めました。カレンダーの「追加」まで押せたか、カレンダーのアプリで確認してください。'));
+  assert.ok(appJs.includes('ダウンロードを始めました。カレンダーに入ったか確かめてください。'));
   assert.ok(!appJs.includes('ダウンロードしました。開いたカレンダーの画面で'));
 });
 
@@ -545,8 +547,11 @@ test('画面 M4/M5：通知の表示はファイルと同じ関数から作る�
   assert.ok(fnBody(appJs, 'alarmDescription').includes('Ics.alarmDays('));
   assert.ok(fnBody(appJs, 'alarmDescription').includes('今日の9時を過ぎている場合'));
   assert.ok(!indexHtml.includes('Android ではカレンダーのアプリを選ぶと取り込めます'));
-  assert.ok(indexHtml.includes('通知が付いているか必ず確かめてください'));
-  assert.ok(fnBody(appJs, 'renderCalendarSteps').includes('通知が付いているか必ず確かめてください'));
+  assert.ok(indexHtml.includes('通知が付いているか確かめてください'));
+  assert.ok(fnBody(appJs, 'renderCalendarSteps').includes('通知が付いているか確かめてください'));
+  // Android は開けない・通知が入らないことがある（「くわしく」の中）。Google のリンクは通知が付かない
+  assert.ok(indexHtml.includes('Android は、カレンダーのアプリによって開けなかったり、通知が入らなかったりします。'));
+  assert.ok(indexHtml.includes('この方法では、このアプリの通知は付きません。'));
   const terms = fs.readFileSync(path.join(root, 'liff', 'terms.html'), 'utf8');
   assert.ok(terms.includes('.ics ファイルに入れた通知が取り込まれず、カレンダー側の初期設定の通知になることがあります'));
   const setup = fs.readFileSync(path.join(root, 'docs', 'SETUP.md'), 'utf8');
@@ -575,9 +580,9 @@ test('画面 S1〜S9：重複・読み込み・削除の文・保存の失敗・
   // S7：Google に参照元を送らない
   assert.ok(fnBody(appJs, 'openExternal').includes("'noopener,noreferrer'"));
   assert.ok(fnBody(appJs, 'showIcsText').includes("referrerpolicy: 'no-referrer'"));
-  // S9：ダウンロードの URL を早く消さない。ホーム画面起動では「ファイルをダウンロード」
+  // S9：ダウンロードの URL を早く消さない。ホーム画面起動では「まとめて追加」
   assert.ok(fnBody(appJs, 'saveFile').includes('60000'));
-  assert.ok(fnBody(appJs, 'showIcsText').includes("'ファイルをダウンロード'"));
+  assert.ok(fnBody(appJs, 'showIcsText').includes("'まとめて追加'"));
 });
 
 test('画面：利用者の入力を innerHTML などに入れない（liff/ の JS に HTML を直接書き込む処理がない）', () => {

@@ -291,10 +291,22 @@ input[type="radio"], input[type="checkbox"] { width: 22px; height: 22px; accent-
 }
 .ics-dialog::backdrop { background: rgba(0,0,0,.45); }
 .ics-dialog h2 { margin-top: 0; }
-.ics-dialog textarea {
+.ics-dialog textarea:not(.sr-only) {
   width: 100%; font: 0.8rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
   border: 1.5px solid #8a929b; border-radius: 10px; padding: 8px;
 }
+/* 見せないコピー用の欄（.sr-only のまま。iPhone で選択したときに画面が拡大しないよう 16px） */
+.ics-dialog textarea.sr-only { font-size: 16px; resize: none; }
+
+/* 「くわしく」「うまくいかないとき」：たたんだ補足 */
+details.more { margin: 8px 0; }
+details.more > summary {
+  display: inline-flex; align-items: center; min-height: var(--tap);
+  color: var(--muted); font-size: 0.875rem; cursor: pointer;
+}
+details.more > summary:hover { color: var(--text); }
+details.more[open] > summary { margin-bottom: 4px; }
+details.more > .hint { margin: 0 0 6px; }
 
 .ics-dialog { max-height: calc(100% - 24px); overflow-y: auto; }
 .ics-dialog h3 { margin-top: 12px; }

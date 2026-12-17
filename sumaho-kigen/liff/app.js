@@ -709,7 +709,7 @@
     $('list-empty').hidden = items.length > 0;
     $('ics-all').hidden = items.length === 0;
     if (calendarMode) {
-      $('ics-all').textContent = unaddedReminders().length ? '未追加の分をまとめてカレンダーに追加（.ics）' : 'すべてカレンダーに追加し直す（.ics）';
+      $('ics-all').textContent = unaddedReminders().length ? 'まとめてカレンダーに追加' : 'すべてカレンダーに入れ直す';
     }
     renderCalendarSteps();
 
@@ -941,7 +941,11 @@
     var dlg = $('ics-dialog');
     $('ics-text').value = icsText(dialogItems);
     $('ics-copy-status').textContent = '';
-    $('ics-retry').textContent = downloadUnreliable() ? 'ファイルをダウンロード' : 'ファイルをもう一度ダウンロード';
+    $('ics-retry').textContent = 'まとめて追加';
+    // ホーム画面から開いたときなどは、カレンダーが開かないことが多い。そのときは Google カレンダーへ案内する
+    $('ics-file-note').textContent = downloadUnreliable()
+      ? 'この画面からは開かないことがあります。開かなければ、下の Google カレンダーで追加してください。'
+      : 'ボタンを押して、カレンダーで「追加」を押します。';
     var ul = $('ics-gcal');
     ul.replaceChildren();
     dialogItems.forEach(function (r) {
@@ -957,14 +961,15 @@
     renderCalendarConfirm();
     if (typeof dlg.showModal === 'function') dlg.showModal();
     else dlg.setAttribute('open', '');
-    (calendarMode ? $('ics-retry') : $('ics-text')).focus();
+    // 中身（ics-text）は見せないので、LINE 版では最初のリンク（なければ「閉じる」）に移す
+    (calendarMode ? $('ics-retry') : (ul.querySelector('a') || $('ics-close'))).focus();
   }
   function setupIcsDialog() {
     var dlg = $('ics-dialog');
     $('ics-copy').addEventListener('click', function () {
       var ta = $('ics-text');
       var done = function () {
-        $('ics-copy-status').textContent = 'コピーしました。カレンダーアプリやメモに貼り付けて、拡張子 .ics のファイルとして保存してください。';
+        $('ics-copy-status').textContent = 'コピーしました。メモ帳などに貼り付けて、名前の最後を「.ics」にして保存すると、カレンダーに取り込めます。';
         askCalendarConfirm(dialogItems, 'file');
       };
       copyText(ta, done);
@@ -972,9 +977,9 @@
     $('ics-retry').addEventListener('click', function () {
       if (saveFile($('ics-text').value, dialogFilename, 'text/calendar;charset=utf-8')) {
         askCalendarConfirm(dialogItems, 'file');
-        $('ics-copy-status').textContent = 'ダウンロードを始めました。カレンダーの「追加」まで押せたか、カレンダーのアプリで確認してください。';
+        $('ics-copy-status').textContent = 'ダウンロードを始めました。カレンダーに入ったか確かめてください。';
       } else {
-        $('ics-copy-status').textContent = 'この画面ではダウンロードできませんでした。Google カレンダーのリンクか、コピーをお使いください。';
+        $('ics-copy-status').textContent = 'ダウンロードできませんでした。Google カレンダーのリンクを使ってください。';
       }
     });
     $('ics-close').addEventListener('click', function () {
@@ -1140,9 +1145,9 @@
     return out;
   }
   function staleText(x) {
-    var when = x.date ? jpDate(x.date) + ' の' : '';
-    return '前に追加した ' + when + '「' + x.label + '」の予定は古くなりました。カレンダーのアプリで消してください（消さないと、' +
-      (x.sameDate ? '同じ予定が2つになります）' : '古い日付で通知が鳴ります）');
+    var when = x.date ? jpDate(x.date) + ' ' : '';
+    return when + '「' + x.label + '」の古い予定を、カレンダーで消してください。' +
+      (x.sameDate ? '残すと、同じ予定が2つになります。' : '残すと、古い日付で通知が鳴ります。');
   }
 
   /* 「カレンダーに予定と通知が入ったのを確認しましたか？」（カレンダー版）
@@ -1180,7 +1185,7 @@
       var dlg = $('ics-dialog');
       if (dlg.open || dlg.hasAttribute('open')) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
     } else if (!yes) {
-      toast('「カレンダー未追加」のままにしました。カレンダーに入っていなければ、もう一度「カレンダーに追加」か「うまく追加できないとき」を使ってください');
+      toast('「カレンダー未追加」のままにしました。あとで追加し直せます');
     }
     renderList();
   }
@@ -1189,9 +1194,9 @@
     box.replaceChildren();
     var titleId = idPrefix + '-title';
     box.setAttribute('aria-labelledby', titleId);
-    box.appendChild(el('h3', { id: titleId }, 'カレンダーに予定と通知が入ったのを確認しましたか？'));
+    box.appendChild(el('h3', { id: titleId }, 'カレンダーに入りましたか？'));
     box.appendChild(el('p', { className: 'hint' },
-      'カレンダーのアプリを開き、次の日付に予定があり、通知が付いているか確かめてください。通知が付いていなければ、予定を開いて自分で通知を足してください。確かめるまでは「カレンダー未追加」のままです。'));
+      '予定を開いて、通知が付いているか確かめてください。', el('br'), '通知がなければ、自分で付けてください。'));
     var ul = el('ul', { className: 'next-step-list' });
     items.forEach(function (r) {
       ul.appendChild(el('li', {}, jpDate(r.due_date) + '　' + r.label + '（' + alarmDescription(r) + '）'));
@@ -1202,9 +1207,10 @@
     });
     if (viaGoogle) {
       box.appendChild(el('p', { className: 'notice notice-warn' },
-        el('strong', {}, 'Google カレンダーのリンクで追加した予定には、このアプリの通知は付きません。'),
-        '予定を開いて通知を自分で足してから「はい」を押してください。'));
+        el('strong', {}, 'Google のリンクで入れた予定には、このアプリの通知は付きません。'), el('br'),
+        '通知を自分で付けてから「はい」を押してください。'));
     }
+    box.appendChild(el('p', { className: 'hint' }, '「はい」を押すまで「カレンダー未追加」のままです。'));
     box.appendChild(el('div', { className: 'card-actions' },
       el('button', { type: 'button', className: 'btn btn-primary', onclick: function () { answerCalendarConfirm(true); } }, 'はい'),
       el('button', { type: 'button', className: 'btn btn-secondary', onclick: function () { answerCalendarConfirm(false); } }, 'まだ')));
@@ -1287,7 +1293,7 @@
     });
     $('cal-offer-later').addEventListener('click', function () {
       closeCalOffer();
-      toast('「カレンダー未追加」の期限は、一覧からいつでも追加できます');
+      toast('あとで一覧から追加できます');
       hideNextStep();
       maybeShowA2hsHint();
     });
@@ -1317,10 +1323,13 @@
         }
         ul.appendChild(li);
       });
-      $('next-step-detail').textContent = nextStepTapped
-        ? 'カレンダーのアプリが開いたら「追加」（または「すべてを追加」）まで押してください。取り込んだあと、予定を開いて通知が付いているか必ず確かめてください。ファイルが開かなかったときは「うまく追加できないとき」を押してください。'
-        : '下のボタンを押すと、カレンダーのファイル（.ics）が開きます。iPhone では「追加」を押してください。Android は、使っているカレンダーのアプリによっては開けなかったり、通知が入らなかったりします。取り込んだあと、予定を開いて通知が付いているか必ず確かめてください。';
-      $('next-step-add').textContent = nextStepTapped ? 'もう一度カレンダーに追加' : 'カレンダーに追加';
+      var detail = $('next-step-detail');
+      if (nextStepTapped) {
+        detail.replaceChildren('追加したら、予定の通知を確かめてください。', el('br'), '開かなかったときは「ほかの方法で追加」へ。');
+      } else {
+        detail.replaceChildren('下のボタンを押し、カレンダーで「追加」を押します。', el('br'), '予定を開いて、通知が付いているか確かめてください。');
+      }
+      $('next-step-add').textContent = nextStepTapped ? 'もう一度追加' : 'カレンダーに追加';
       $('next-step-later').textContent = nextStepTapped ? '閉じる' : 'あとで';
     }
     var waiting = pendingReminders().map(function (r) { return r.reminder_id; });
@@ -1329,7 +1338,7 @@
     });
     banner.hidden = unadded.length === 0;
     if (unadded.length) {
-      $('unadded-text').textContent = 'カレンダーに追加していない期限が' + unadded.length + '件あります。追加しないと、お知らせは届きません。';
+      $('unadded-text').replaceChildren('カレンダー未追加が' + unadded.length + '件あります。', el('br'), '追加しないと、通知は届きません。');
     }
     // 古い予定のお知らせ（あと1ステップに出ている分は、そちらで案内する）
     var stale = staleCalendarEntries().filter(function (x) { return !(x.changedId && nextStepIds.indexOf(x.changedId) >= 0); });
@@ -1351,7 +1360,7 @@
       if (items.length) showIcsText(items, 'sumaho-kigen-' + items[0].due_date + '.ics');
     });
     $('next-step-later').addEventListener('click', function () {
-      if (!nextStepTapped) toast('「カレンダー未追加」の期限は、一覧からいつでも追加できます');
+      if (!nextStepTapped) toast('あとで一覧から追加できます');
       hideNextStep();
       maybeShowA2hsHint();
     });

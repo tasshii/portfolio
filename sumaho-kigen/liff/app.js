@@ -695,10 +695,25 @@
 
   function remainText(due, today, type) {
     var d = Calc.daysBetween(today, due);
-    if (type === 'return_milestone' && d === 0) return { text: '今日がこの月の最終日', cls: 'remain-today' };
-    if (d > 0) return { text: 'あと' + d + '日', cls: d <= 7 ? 'remain-soon' : 'remain' };
-    if (d === 0) return { text: '今日が期限', cls: 'remain-today' };
-    return { text: '期限切れ', cls: 'remain-past', past: true };
+    // 返却できる時期の始まり：期限ではないので「期限切れ」にしない
+    if (type === 'return_start') {
+      if (d > 0) return { text: 'あと' + d + '日で返却できる', cls: 'remain', days: d, start: true };
+      return { text: '返却できる時期です', cls: 'remain', days: d, start: true, started: true };
+    }
+    if (type === 'return_milestone' && d === 0) return { text: '今日がこの月の最終日', cls: 'remain-today', days: d };
+    if (d > 0) return { text: 'あと' + d + '日', cls: d <= 7 ? 'remain-soon' : 'remain', days: d };
+    if (d === 0) return { text: '今日が期限', cls: 'remain-today', days: d };
+    return { text: '期限切れ', cls: 'remain-past', past: true, days: d };
+  }
+  // 一覧のカードの色分け（色だけで伝えないよう、日付と「あとN日」の文字はそのまま出す）
+  // 0〜7日：赤、8〜30日：オレンジ、31日以上：緑、期限切れ：灰
+  // 返却できる時期の始まり（期限ではない）：青
+  function urgencyClass(remain) {
+    if (remain.start) return 'is-start';
+    if (remain.past) return 'is-expired';
+    if (remain.days <= 7) return 'is-urgent';
+    if (remain.days <= 30) return 'is-soon';
+    return 'is-ok';
   }
 
   function renderList() {
@@ -723,7 +738,7 @@
         badges.appendChild(el('span', { className: 'badge badge-warn', title: 'この条件はまだ公式情報で確認できていません' }, '要確認'));
       }
       if (r.status && r.status !== 'active') badges.appendChild(el('span', { className: 'badge badge-muted' }, '通知済み'));
-      if (calendarMode && !remain.past) {
+      if (calendarMode && !remain.past && !remain.started) {
         badges.appendChild(CalAdded.isAdded(r)
           ? el('span', { className: 'badge badge-added' }, 'カレンダーで確認済み')
           : el('span', { className: 'badge badge-unadded', title: 'カレンダーに追加しないと、お知らせは届きません' }, 'カレンダー未追加'));
@@ -734,7 +749,7 @@
 
       var labelId = 'rem-' + r.reminder_id;
       if (remain.past) badges.insertBefore(el('span', { className: 'badge badge-expired' }, '期限切れ'), badges.firstChild);
-      var li = el('li', { className: 'reminder-card' + (remain.past ? ' is-expired' : ''), 'aria-labelledby': labelId },
+      var li = el('li', { className: 'reminder-card ' + urgencyClass(remain), 'aria-labelledby': labelId },
         badges,
         el('p', { className: 'reminder-label', id: labelId }, r.label),
         el('p', { className: 'reminder-date' },

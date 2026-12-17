@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#047a38">
+  <meta name="color-scheme" content="light">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="期限リマインダー">
@@ -79,10 +80,10 @@
 
     <div id="app" hidden>
       <nav class="tabs" role="tablist" aria-label="メニュー">
-        <button type="button" role="tab" id="tab-btn-list" aria-controls="tab-list" aria-selected="true">一覧</button>
-        <button type="button" role="tab" id="tab-btn-add" aria-controls="tab-add" aria-selected="false" tabindex="-1">追加</button>
-        <button type="button" role="tab" id="tab-btn-diag" aria-controls="tab-diag" aria-selected="false" tabindex="-1">割高診断</button>
-        <button type="button" role="tab" id="tab-btn-settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1">設定</button>
+        <button type="button" role="tab" id="tab-btn-list" aria-controls="tab-list" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span>一覧</span></button>
+        <button type="button" role="tab" id="tab-btn-add" aria-controls="tab-add" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>追加</span></button>
+        <button type="button" role="tab" id="tab-btn-diag" aria-controls="tab-diag" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/><path d="M8.5 8l2.5 3.5L13.5 8M8.5 12h5M11 11.5V15"/></svg><span>割高診断</span></button>
+        <button type="button" role="tab" id="tab-btn-settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>設定</span></button>
       </nav>
 
       <!-- 2. 一覧 -->

@@ -370,6 +370,17 @@
     </p>
   </footer>
 
+  <dialog id="cal-offer-dialog" class="ics-dialog cal-offer" aria-labelledby="cal-offer-title" aria-describedby="cal-offer-desc">
+    <h2 id="cal-offer-title">カレンダーに追加して、通知を受け取りますか？</h2>
+    <p id="cal-offer-desc">期限を、通知付きの予定としてスマホのカレンダーに入れます。取り込んだあと、予定に通知が付いているか確かめてください。</p>
+    <ul id="cal-offer-list" class="next-step-list"></ul>
+    <p class="hint">カレンダーのアプリが開いたら「追加」まで押してください。追加しないと、お知らせは届きません。</p>
+    <div class="card-actions cal-offer-actions">
+      <button type="button" id="cal-offer-add" class="btn btn-primary btn-block">カレンダーに追加する</button>
+      <button type="button" id="cal-offer-later" class="btn btn-ghost btn-block">あとで</button>
+    </div>
+  </dialog>
+
   <dialog id="ics-dialog" class="ics-dialog" aria-labelledby="ics-dialog-title">
     <h2 id="ics-dialog-title">カレンダーに追加</h2>
     <section id="ics-confirm" class="cal-confirm card" hidden></section>

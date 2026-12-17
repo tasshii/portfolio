@@ -593,6 +593,7 @@
       setupIcsDialog();
       setupA2hs();
       setupCalendarSteps();
+      setupCalOffer();
       if (calendarMode) setupBackup();
       if (calendarMode) requestPersistentStorage();
       $('ics-all').addEventListener('click', function () {
@@ -826,7 +827,7 @@
             var r = state.reminders.filter(function (x) { return x.reminder_id === id; })[0];
             return r && !CalAdded.isAdded(r);
           });
-          if (ids.length) showNextStep(ids);
+          if (ids.length) showNextStep(ids, { popup: true });
         });
       });
     });
@@ -1227,7 +1228,8 @@
     nextStepIds.forEach(function (id) { ids[id] = true; });
     return sortedReminders().filter(function (r) { return ids[r.reminder_id]; });
   }
-  function showNextStep(ids) {
+  // opts.popup：登録した直後など。「カレンダーに追加しますか？」の画面を前面に出す
+  function showNextStep(ids, opts) {
     if (!calendarMode) return;
     var today = Calc.todayTokyo();
     nextStepIds = (ids || []).filter(function (id) {
@@ -1239,7 +1241,56 @@
       var card = $('next-step');
       card.focus();
       if (card.scrollIntoView) card.scrollIntoView({ block: 'start' });
+      if (opts && opts.popup) openCalOffer();
     }
+  }
+
+  // 「カレンダーに追加して、通知を受け取りますか？」の画面（ポップアップ）
+  function nextStepLine(r) {
+    return jpDate(r.due_date) + '　' + r.label + '（' + alarmDescription(r) + '）';
+  }
+  function openCalOffer() {
+    var items = nextStepReminders();
+    var dlg = $('cal-offer-dialog');
+    if (!items.length || !dlg) return;
+    var ul = $('cal-offer-list');
+    ul.replaceChildren();
+    items.forEach(function (r) {
+      var li = el('li', {}, nextStepLine(r));
+      // 申込日などで日付が変わったときは、前に入れた古い予定を消すよう案内する
+      var m = CalAdded.changedMark(r);
+      if (m) li.appendChild(el('span', { className: 'stale-line' }, staleText({ date: m.date, label: r.label, sameDate: m.date === r.due_date })));
+      ul.appendChild(li);
+    });
+    if (typeof dlg.showModal === 'function') {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute('open', '');
+    }
+    $('cal-offer-add').focus();
+  }
+  function closeCalOffer() {
+    var dlg = $('cal-offer-dialog');
+    if (!dlg) return;
+    if (typeof dlg.close === 'function') { if (dlg.open) dlg.close(); } else dlg.removeAttribute('open');
+  }
+  function setupCalOffer() {
+    if (!$('cal-offer-dialog')) return;
+    $('cal-offer-add').addEventListener('click', function () {
+      var items = nextStepReminders();
+      // 先に閉じる（このあと開く「カレンダーに追加」の画面と重ならないように）
+      closeCalOffer();
+      if (!items.length) { hideNextStep(); return; }
+      nextStepTapped = true;
+      downloadIcs(items, 'sumaho-kigen-' + items[0].due_date + '.ics');
+      renderList();
+    });
+    $('cal-offer-later').addEventListener('click', function () {
+      closeCalOffer();
+      toast('「カレンダー未追加」の期限は、一覧からいつでも追加できます');
+      hideNextStep();
+      maybeShowA2hsHint();
+    });
   }
   function hideNextStep() {
     nextStepIds = [];
@@ -1258,7 +1309,7 @@
       var ul = $('next-step-list');
       ul.replaceChildren();
       pending.forEach(function (r) {
-        var li = el('li', {}, jpDate(r.due_date) + '　' + r.label + '（' + alarmDescription(r) + '）');
+        var li = el('li', {}, nextStepLine(r));
         var m = CalAdded.changedMark(r);
         if (m) {
           li.appendChild(el('span', { className: 'stale-line' },
@@ -1706,7 +1757,7 @@
             if (payload.applyDate) showNextStep(ids.filter(function (id) {
               var r = state.reminders.filter(function (x) { return x.reminder_id === id; })[0];
               return r && !CalAdded.isAdded(r);
-            }));
+            }), { popup: true });
           });
           return;
         }
@@ -1778,7 +1829,7 @@
     toast('登録しました');
     refresh().then(function () {
       selectTab('list');
-      if (calendarMode) showNextStep(ids || []);
+      if (calendarMode) showNextStep(ids || [], { popup: true });
       else maybeShowA2hsHint();
     });
   }

@@ -398,3 +398,7 @@ input[type="radio"], input[type="checkbox"] { width: 22px; height: 22px; accent-
 .stale-line { display: block; color: var(--danger); font-weight: 700; margin-top: 2px; }
 .notice-danger { background: var(--danger-soft); color: var(--danger); }
 .notice-danger ul { margin: 0 0 8px; padding-left: 1.2em; }
+
+/* 登録直後の「カレンダーに追加しますか？」 */
+.cal-offer h2 { font-size: 1.15rem; line-height: 1.4; }
+.cal-offer-actions { flex-direction: column; gap: 8px; }

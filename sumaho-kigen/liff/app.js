@@ -1,6 +1,9 @@
-/* スマホ期限リマインダー LIFF 画面
- * - 本番：LIFF の中で開き、GAS の API（SPEC.md「LIFF → GAS API」）を呼ぶ。
- * - デモ：LIFF_ID / GAS_URL が空、または LINE の外で開いたとき。API を呼ばず localStorage に保存する。
+/* スマホ期限リマインダーの画面
+ * - カレンダー版（標準。config.js の NOTIFY_MODE: 'calendar'、または LIFF_ID が空）：
+ *   データはこの端末の localStorage にだけ保存し、サーバーも LINE も使わない。
+ *   期限のお知らせは、利用者がカレンダーに追加した予定の通知（.ics の VALARM。liff/ics.js）で届く。
+ * - LINE 版（NOTIFY_MODE: 'line' かつ LIFF_ID あり）：LIFF の中で開き、GAS の API（SPEC.md「LIFF → GAS API」）を呼ぶ。
+ *   URL に ?demo=1 を付けると、API を呼ばずに localStorage で動く「デモモード」になる。
  * ユーザー入力は innerHTML に入れない（要素生成と textContent だけを使う）。
  */
 (function () {
@@ -8,74 +11,33 @@
 
   var LIFF_SDK_URL = 'https://static.line-scdn.net/liff/edge/2/sdk.js';
   var CONSENT_KEY = 'sumahoKigen.consent';
-  var DEMO_KEY = 'sumahoKigen.demoState.v1';
+  // 端末に保存する登録データ（名前は以前のデモモードのまま。保存済みのデータをそのまま引き継ぐため）
+  var LOCAL_KEY = 'sumahoKigen.demoState.v1';
+  // カレンダーで確認した印 {reminder_id: {sig: Ics.signature(reminder), date: 追加したときの期限の日}}（カレンダー版）
+  // 以前の形式（目印の文字列だけ）も読める
+  var CAL_ADDED_KEY = 'sumahoKigen.calendarAdded.v1';
+  // カレンダーに残っている古い予定（期限を変更・削除したもの）[{date, label}]。利用者が「消しました」を押すまで案内する
+  var CAL_STALE_KEY = 'sumahoKigen.calendarStale.v1';
+  var STORAGE_ERROR_TEXT = 'この端末に保存できませんでした。ブラウザの設定（プライベートブラウズなど）やスマホのあき容量を確認してください。';
   // 規約・ポリシーを改定したら更新する。保存済みの値と違えば同意を取り直す。
-  var CONSENT_VERSION = '2026-12-09';
+  var CONSENT_VERSION = '2026-12-16';
 
   /* ------------------------------------------------------------------
    * 期限計算は liff/calc.js（gas/logic.js と同じ規則）
    * ------------------------------------------------------------------ */
   var Calc = window.Calc; // liff/calc.js
 
-  /* ------------------------------------------------------------------
-   * .ics（RFC 5545）。終日イベント、CRLF、75オクテットで折り返し。
-   * ------------------------------------------------------------------ */
-  var Ics = (function () {
-    var enc = new TextEncoder();
-    function esc(s) {
-      return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n/g, '\\n');
-    }
-    // 1行75オクテット以内。マルチバイト文字の途中では切らない。
-    function fold(line) {
-      var out = [];
-      var cur = '';
-      var curLen = 0;
-      var limit = 75;
-      for (var ch of line) {
-        var len = enc.encode(ch).length;
-        if (curLen + len > limit) {
-          out.push(cur);
-          cur = ' ';
-          curLen = 1;
-          limit = 75;
-        }
-        cur += ch;
-        curLen += len;
-      }
-      out.push(cur);
-      return out.join('\r\n');
-    }
-    function dateValue(ymd) { return ymd.replace(/-/g, ''); }
-    function stamp() { return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
-
-    function build(items) {
-      var now = stamp();
-      var lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//sumaho-kigen//reminder//JA', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
-      items.forEach(function (it) {
-        lines.push(
-          'BEGIN:VEVENT',
-          'UID:' + it.uid,
-          'DTSTAMP:' + now,
-          'DTSTART;VALUE=DATE:' + dateValue(it.date),
-          'DTEND;VALUE=DATE:' + dateValue(Calc.addDays(it.date, 1)),
-          'SUMMARY:' + esc(it.summary),
-          'DESCRIPTION:' + esc(it.description || ''),
-          'TRANSP:TRANSPARENT',
-          'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc(it.summary), 'TRIGGER:-P3D', 'END:VALARM',
-          'END:VEVENT'
-        );
-      });
-      lines.push('END:VCALENDAR');
-      return lines.map(fold).join('\r\n') + '\r\n';
-    }
-    return { build: build, fold: fold, esc: esc };
-  })();
+  // .ics（RFC 5545）と Google カレンダーのリンクは liff/ics.js、バックアップの確認は liff/backup.js
+  var Ics = window.Ics;
+  var Backup = window.Backup;
 
   /* ------------------------------------------------------------------
    * 状態
    * ------------------------------------------------------------------ */
   var cfg = window.APP_CONFIG || {};
-  var mode = 'demo'; // 'demo' | 'liff'
+  // カレンダー版か（LINE 版は NOTIFY_MODE: 'line' かつ LIFF_ID があるときだけ）
+  var calendarMode = !(cfg.NOTIFY_MODE === 'line' && cfg.LIFF_ID);
+  var mode = 'local'; // 'local'（カレンダー版）| 'demo'（LINE 版の ?demo=1）| 'liff'
   var plans = null; // plans.json
   var state = { notifyEnabled: true, contracts: [], reminders: [] };
   var busy = false;
@@ -180,9 +142,9 @@
   var LIMIT = 100;
 
   function callApi(action, payload) {
-    if (mode === 'demo') {
+    if (mode !== 'liff') {
       return new Promise(function (resolve) {
-        resolve(Demo.handle(action, payload || {}));
+        resolve(Local.handle(action, payload || {}));
       });
     }
     var idToken = window.liff && liff.getIDToken();
@@ -216,27 +178,35 @@
         return { error: err };
       }
       return { data: res.data || {} };
+    }).catch(function (e) {
+      // 端末への保存（localStorage）に失敗したときなど。何も言わずに終わらないようにする
+      console.warn('処理に失敗しました。', e);
+      toast(mode === 'liff' ? 'エラーが発生しました。もう一度お試しください。' : STORAGE_ERROR_TEXT, true);
+      return { error: 'STORAGE' };
     }).finally(function () {
       busy = false;
       document.body.removeAttribute('aria-busy');
     });
   }
 
-  var Demo = {
+  // 端末だけで動くときの API（カレンダー版・LINE 版のデモモード）。gas/api.js と同じ規則で localStorage に保存する。
+  var Local = {
     load: function () {
       try {
-        var s = JSON.parse(localStorage.getItem(DEMO_KEY) || 'null');
+        var s = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null');
         if (s && Array.isArray(s.contracts) && Array.isArray(s.reminders)) return s;
       } catch (e) { /* 壊れていたら作り直す */ }
       return { notifyEnabled: true, contracts: [], reminders: [] };
     },
-    save: function (s) { localStorage.setItem(DEMO_KEY, JSON.stringify(s)); },
+    save: function (s) { localStorage.setItem(LOCAL_KEY, JSON.stringify(s)); },
     newReminder: function (base, contractId) {
-      return {
+      var r = {
         reminder_id: uuid(), contract_id: contractId || '', type: base.type, label: base.label,
         due_date: base.due_date, notify_offsets: base.notify_offsets, sent_log: [], status: 'active',
         created_at: new Date().toISOString()
       };
+      if (base.start_text) r.start_text = base.start_text;
+      return r;
     },
     // gas/api.js の addConfirmedContract_ と同じ規則
     addConfirmed: function (s, program, p, ok, ng) {
@@ -260,11 +230,11 @@
       if (same) {
         var merged;
         if (applyDate) {
-          var res = Demo.applyDateToContract(s, same.contract_id, applyDate);
+          var res = Local.applyDateToContract(s, same.contract_id, applyDate);
           if (res.error) return ng(res.error);
           merged = res.data;
         } else {
-          merged = { contract: same, reminders: Demo.contractReminders(s, same.contract_id) };
+          merged = { contract: same, reminders: Local.contractReminders(s, same.contract_id) };
         }
         merged.merged = true;
         return ok(merged);
@@ -281,7 +251,7 @@
         contract_id: uuid(), carrier: program.carrier, program_code: program.code, version: v.version,
         purchase_date: purchaseDate, created_at: new Date().toISOString()
       };
-      var rs = built.map(function (r) { return Demo.newReminder(r, contract.contract_id); });
+      var rs = built.map(function (r) { return Local.newReminder(r, contract.contract_id); });
       s.contracts.push(contract);
       s.reminders = s.reminders.concat(rs);
       return ok({ contract: contract, reminders: rs });
@@ -296,7 +266,7 @@
       if (!contract) return { error: 'NOT_FOUND' };
       var program = findProgram(contract.program_code);
       if (!program || Calc.isManualOnly(program) || Calc.programInputBase(program) !== 'confirmed_dates') return { error: 'NOT_FOUND' };
-      var mine = Demo.contractReminders(s, contractId);
+      var mine = Local.contractReminders(s, contractId);
       var start = null;
       var existing = null;
       mine.forEach(function (r) {
@@ -309,15 +279,15 @@
       var plan = Calc.planApplyDate(program, start.due_date, applyDate, existing, versionCode);
       if (plan.action === 'add') {
         if (s.reminders.length + 1 > LIMIT) return { error: 'LIMIT_EXCEEDED' };
-        s.reminders.push(Demo.newReminder(plan.fields, contractId));
+        s.reminders.push(Local.newReminder(plan.fields, contractId));
       } else if (plan.action === 'update') {
         Object.keys(plan.fields).forEach(function (k) { existing[k] = plan.fields[k]; });
       }
-      return { data: { contract: contract, reminders: Demo.contractReminders(s, contractId) } };
+      return { data: { contract: contract, reminders: Local.contractReminders(s, contractId) } };
     },
     handle: function (action, p) {
-      var s = Demo.load();
-      var ok = function (data) { Demo.save(s); return { ok: true, data: data || {} }; };
+      var s = Local.load();
+      var ok = function (data) { Local.save(s); return { ok: true, data: data || {} }; };
       var ng = function (msg) { return { ok: false, error: msg }; };
       switch (action) {
         case 'getState':
@@ -327,7 +297,7 @@
           if (typeof p.carrier !== 'string' || typeof p.programCode !== 'string') return ng('BAD_REQUEST');
           if (!program || program.carrier !== p.carrier) return ng('NO_PROGRAM');
           if (Calc.isManualOnly(program)) return ng('MANUAL_ONLY');
-          if (Calc.programInputBase(program) === 'confirmed_dates') return Demo.addConfirmed(s, program, p, ok, ng);
+          if (Calc.programInputBase(program) === 'confirmed_dates') return Local.addConfirmed(s, program, p, ok, ng);
           // 本番の gas/api.js と同じ：加入年月が必要なプログラムは joinYm（YYYY-MM）だけを受け付ける
           var base;
           var todayStr = Calc.todayTokyo();
@@ -355,7 +325,7 @@
           };
           var built = Calc.buildProgramReminders(program, base, vcode);
           if (s.reminders.length + built.length > LIMIT) return ng('LIMIT_EXCEEDED');
-          var rs = built.map(function (r) { return Demo.newReminder(r, contract.contract_id); });
+          var rs = built.map(function (r) { return Local.newReminder(r, contract.contract_id); });
           s.contracts.push(contract);
           s.reminders = s.reminders.concat(rs);
           return ok({ contract: contract, reminders: rs });
@@ -375,13 +345,13 @@
             return ng('BAD_REQUEST');
           }
           if (s.reminders.length + 1 > LIMIT) return ng('LIMIT_EXCEEDED');
-          var r = Demo.newReminder(base, '');
+          var r = Local.newReminder(base, '');
           s.reminders.push(r);
           return ok({ reminder: r });
         }
         case 'setApplyDate': {
           if (typeof p.contractId !== 'string' || !p.contractId) return ng('BAD_REQUEST');
-          var ar = Demo.applyDateToContract(s, p.contractId, p.applyDate);
+          var ar = Local.applyDateToContract(s, p.contractId, p.applyDate);
           if (ar.error) return ng(ar.error);
           return ok(ar.data);
         }
@@ -396,8 +366,18 @@
           s.notifyEnabled = !!p.enabled;
           return ok({});
         case 'deleteAll':
-          localStorage.removeItem(DEMO_KEY);
+          localStorage.removeItem(LOCAL_KEY);
           return { ok: true, data: {} };
+        case 'replaceAll': {
+          // バックアップの読み込み（カレンダー版）。もう一度確かめてから、全体を置き換える
+          var checked = Backup.validate(Object.assign({ format: Backup.FORMAT, version: Backup.VERSION }, {
+            contracts: p.contracts, reminders: p.reminders, calendar_added: p.calendar_added
+          }));
+          if (!checked.ok) return ng('BAD_REQUEST');
+          s.contracts = checked.data.contracts;
+          s.reminders = checked.data.reminders;
+          return ok({ contracts: s.contracts, reminders: s.reminders, calendar_added: checked.data.calendar_added });
+        }
         default:
           return ng('UNKNOWN_ACTION');
       }
@@ -417,12 +397,13 @@
     });
   }
 
-  // デモモードは LIFF_ID が空のときだけ。設定済みで初期化に失敗したらエラー表示にする（reject）。
+  // カレンダー版は常に 'local'。LINE 版は ?demo=1 のときだけデモモード。LIFF の初期化に失敗したらエラー表示にする（reject）。
   function forcedDemo() {
     try { return new URLSearchParams(location.search).get('demo') === '1'; } catch (e) { return false; }
   }
   function detectMode() {
-    if (!cfg.LIFF_ID || forcedDemo()) return Promise.resolve('demo');
+    if (calendarMode) return Promise.resolve('local');
+    if (forcedDemo()) return Promise.resolve('demo');
     if (!cfg.GAS_URL) return Promise.reject(new Error('GAS_URL が空です'));
     return loadScript(LIFF_SDK_URL)
       .then(function () { return liff.init({ liffId: cfg.LIFF_ID }); })
@@ -465,7 +446,7 @@
 
   function showFatal() {
     var m = $('boot-message');
-    m.textContent = '読み込みに失敗しました。LINE を再起動してください。';
+    m.textContent = calendarMode ? '読み込みに失敗しました。ページを読み込み直してください。' : '読み込みに失敗しました。LINE を再起動してください。';
     m.className = 'boot boot-error';
     m.setAttribute('role', 'alert');
     m.hidden = false;
@@ -495,7 +476,8 @@
     // ホーム画面のアイコンから起動（standalone）したときは、LINE で開くための入口だけを出す。
     // iOS のホーム画面アプリは Safari と Cookie を共有せず、外部ブラウザでの LINE ログインから戻れないおそれがあるため、
     // liff.init もログインも行わない。
-    if (cfg.LIFF_ID && !forcedDemo() && isStandalone()) {
+    applyModeVisibility();
+    if (!calendarMode && !forcedDemo() && isStandalone()) {
       showLauncher();
       return;
     }
@@ -519,8 +501,19 @@
     });
   }
 
+  // data-only="line" / "calendar" の要素を、いまの版に合わせて出し分ける（カレンダー版では LINE の案内を出さない）
+  function applyModeVisibility() {
+    var want = calendarMode ? 'calendar' : 'line';
+    document.querySelectorAll('[data-only]').forEach(function (n) {
+      n.hidden = n.getAttribute('data-only') !== want;
+    });
+    if (!calendarMode) {
+      $('a2hs-hint-text').textContent = '次から開きやすくするために、ホーム画面に追加できます。追加したアイコンから、ワンタップで LINE のこの画面を開けます。';
+    }
+  }
+
   /* ------------------------------------------------------------------
-   * 友だち登録の確認（デモモードでは飛ばす）
+   * 友だち登録の確認（カレンダー版・デモモードでは飛ばす）
    * 友だちでないと通知もブロック時の削除も扱えないので、登録の前に友だち追加をお願いする。
    * ------------------------------------------------------------------ */
   function checkFriendship() {
@@ -570,7 +563,11 @@
     $('consent-form').addEventListener('submit', function (e) {
       e.preventDefault();
       if (!check.checked) return;
-      localStorage.setItem(CONSENT_KEY, JSON.stringify({ version: CONSENT_VERSION, agreed_at: new Date().toISOString() }));
+      try {
+        localStorage.setItem(CONSENT_KEY, JSON.stringify({ version: CONSENT_VERSION, agreed_at: new Date().toISOString() }));
+      } catch (err) {
+        toast(STORAGE_ERROR_TEXT, true);
+      }
       $('consent').hidden = true;
       startApp();
     });
@@ -595,9 +592,37 @@
       setupSettings();
       setupIcsDialog();
       setupA2hs();
-      $('ics-all').addEventListener('click', function () { downloadIcs(sortedReminders(), 'sumaho-kigen-all.ics'); });
+      setupCalendarSteps();
+      setupCalOffer();
+      if (calendarMode) setupBackup();
+      if (calendarMode) requestPersistentStorage();
+      $('ics-all').addEventListener('click', function () {
+        if (!calendarMode) {
+          var all = sortedReminders();
+          if (all.length) downloadIcs(all, 'sumaho-kigen-all.ics');
+          return;
+        }
+        // カレンダー版：期限が過ぎたものは入れない。まずはカレンダーで確認していない分だけ（入れ直しで予定が重複しないように）
+        var items = unaddedReminders();
+        if (!items.length) {
+          items = upcomingReminders();
+          if (!items.length) { toast('カレンダーに追加できる期限（今日以降）がありません', true); return; }
+          if (!window.confirm('すでにカレンダーにある予定は、もう1件増えることがあります。続けますか？')) return;
+        }
+        downloadIcs(items, 'sumaho-kigen-all.ics');
+        renderList();
+      });
     }
     refresh();
+  }
+
+  // Safari などがしばらく使われないサイトのデータを消さないように頼む（できなくても何もしない）
+  function requestPersistentStorage() {
+    try {
+      if (navigator.storage && navigator.storage.persist) {
+        navigator.storage.persist().catch(function () { /* 失敗しても続ける */ });
+      }
+    } catch (e) { /* 使えないブラウザ */ }
   }
 
   function refresh() {
@@ -606,6 +631,7 @@
       state.notifyEnabled = res.data.notifyEnabled !== false;
       state.contracts = res.data.contracts || [];
       state.reminders = res.data.reminders || [];
+      if (calendarMode) CalAdded.prune(state.reminders);
       renderList();
       $('notify-toggle').checked = state.notifyEnabled;
     });
@@ -669,10 +695,25 @@
 
   function remainText(due, today, type) {
     var d = Calc.daysBetween(today, due);
-    if (type === 'return_milestone' && d === 0) return { text: '今日がこの月の最終日', cls: 'remain-today' };
-    if (d > 0) return { text: 'あと' + d + '日', cls: d <= 7 ? 'remain-soon' : 'remain' };
-    if (d === 0) return { text: '今日が期限', cls: 'remain-today' };
-    return { text: '期限切れ', cls: 'remain-past', past: true };
+    // 返却できる時期の始まり：期限ではないので「期限切れ」にしない
+    if (type === 'return_start') {
+      if (d > 0) return { text: 'あと' + d + '日で返却できる', cls: 'remain', days: d, start: true };
+      return { text: '返却できる時期です', cls: 'remain', days: d, start: true, started: true };
+    }
+    if (type === 'return_milestone' && d === 0) return { text: '今日がこの月の最終日', cls: 'remain-today', days: d };
+    if (d > 0) return { text: 'あと' + d + '日', cls: d <= 7 ? 'remain-soon' : 'remain', days: d };
+    if (d === 0) return { text: '今日が期限', cls: 'remain-today', days: d };
+    return { text: '期限切れ', cls: 'remain-past', past: true, days: d };
+  }
+  // 一覧のカードの色分け（色だけで伝えないよう、日付と「あとN日」の文字はそのまま出す）
+  // 0〜7日：赤、8〜30日：オレンジ、31日以上：緑、期限切れ：灰
+  // 返却できる時期の始まり（期限ではない）：青
+  function urgencyClass(remain) {
+    if (remain.start) return 'is-start';
+    if (remain.past) return 'is-expired';
+    if (remain.days <= 7) return 'is-urgent';
+    if (remain.days <= 30) return 'is-soon';
+    return 'is-ok';
   }
 
   function renderList() {
@@ -682,6 +723,10 @@
     list.replaceChildren();
     $('list-empty').hidden = items.length > 0;
     $('ics-all').hidden = items.length === 0;
+    if (calendarMode) {
+      $('ics-all').textContent = unaddedReminders().length ? 'まとめてカレンダーに追加' : 'すべてカレンダーに入れ直す';
+    }
+    renderCalendarSteps();
 
     items.forEach(function (r) {
       var c = contractOf(r);
@@ -693,13 +738,18 @@
         badges.appendChild(el('span', { className: 'badge badge-warn', title: 'この条件はまだ公式情報で確認できていません' }, '要確認'));
       }
       if (r.status && r.status !== 'active') badges.appendChild(el('span', { className: 'badge badge-muted' }, '通知済み'));
+      if (calendarMode && !remain.past && !remain.started) {
+        badges.appendChild(CalAdded.isAdded(r)
+          ? el('span', { className: 'badge badge-added' }, 'カレンダーで確認済み')
+          : el('span', { className: 'badge badge-unadded', title: 'カレンダーに追加しないと、お知らせは届きません' }, 'カレンダー未追加'));
+      }
 
       var meta = el('div', { className: 'reminder-meta' });
       if (pv.program) meta.appendChild(el('p', {}, pv.program.carrier_name + '・' + pv.program.name));
 
       var labelId = 'rem-' + r.reminder_id;
       if (remain.past) badges.insertBefore(el('span', { className: 'badge badge-expired' }, '期限切れ'), badges.firstChild);
-      var li = el('li', { className: 'reminder-card' + (remain.past ? ' is-expired' : ''), 'aria-labelledby': labelId },
+      var li = el('li', { className: 'reminder-card ' + urgencyClass(remain), 'aria-labelledby': labelId },
         badges,
         el('p', { className: 'reminder-label', id: labelId }, r.label),
         el('p', { className: 'reminder-date' },
@@ -709,7 +759,7 @@
         el('div', { className: 'card-actions' },
           el('button', {
             type: 'button', className: 'btn btn-secondary btn-small',
-            onclick: function () { downloadIcs([r], 'sumaho-kigen-' + r.due_date + '.ics'); }
+            onclick: function () { downloadIcs([r], 'sumaho-kigen-' + r.due_date + '.ics'); if (calendarMode) renderList(); }
           }, 'カレンダーに追加', el('span', { className: 'sr-only' }, '：' + r.label)),
           el('button', {
             type: 'button', className: 'btn btn-ghost-danger btn-small',
@@ -784,7 +834,16 @@
         if (!res || !res.data) return;
         openApplyFor = null;
         toast('申込日を保存しました');
-        refresh();
+        refresh().then(function () {
+          // 回収・査定完了期限が増えた・変わったときは、カレンダーへの追加を案内する
+          var ids = (res.data.reminders || []).filter(function (r) {
+            return r.type === 'return_collection';
+          }).map(function (r) { return r.reminder_id; }).filter(function (id) {
+            var r = state.reminders.filter(function (x) { return x.reminder_id === id; })[0];
+            return r && !CalAdded.isAdded(r);
+          });
+          if (ids.length) showNextStep(ids, { popup: true });
+        });
       });
     });
     box.appendChild(form);
@@ -809,105 +868,532 @@
     return parts.join('／');
   }
 
+  var CALENDAR_DELETE_NOTE = calendarMode ? '\n（カレンダーに追加した予定は消えません。カレンダーのアプリで消してください）' : '';
   function deleteReminder(r) {
-    if (!window.confirm('「' + r.label + '」を削除しますか？')) return;
+    if (!window.confirm('「' + r.label + '」を削除しますか？' + CALENDAR_DELETE_NOTE)) return;
     api('deleteReminder', { reminderId: r.reminder_id }).then(function (res) {
       if (!res || !res.data) return;
-      toast('削除しました');
+      var left = calendarMode && CalAdded.removed([r]);
+      toast(left ? '削除しました。カレンダーに追加した予定は、カレンダーのアプリで消してください' : '削除しました');
       refresh();
     });
   }
   function deleteContract(c, name) {
-    if (!window.confirm('「' + name + '」と、そこから作った期限をすべて削除しますか？')) return;
+    if (!window.confirm('「' + name + '」と、そこから作った期限をすべて削除しますか？' + CALENDAR_DELETE_NOTE)) return;
+    var mine = contractReminders(c);
     api('deleteContract', { contractId: c.contract_id }).then(function (res) {
       if (!res || !res.data) return;
-      toast('削除しました');
+      var left = calendarMode && CalAdded.removed(mine);
+      toast(left ? '削除しました。カレンダーに追加した予定は、カレンダーのアプリで消してください' : '削除しました');
       refresh();
     });
   }
 
-  function downloadIcs(items, filename) {
-    if (!items.length) return;
-    var events = items.map(function (r) {
-      var pv = versionOfContract(contractOf(r));
-      var desc = [];
-      if (pv.program) desc.push(pv.program.carrier_name + '・' + pv.program.name);
-      if (pv.version && pv.version.source_url) desc.push('公式：' + pv.version.source_url);
-      desc.push('期限は目安です。必ず公式サイトで確認してください。');
-      return { uid: r.reminder_id + '@sumaho-kigen', date: r.due_date, summary: r.label, description: desc.join('\n') };
+  function eventForReminder(r) {
+    var pv = versionOfContract(contractOf(r));
+    return Ics.eventFromReminder(r, {
+      programName: pv.program ? pv.program.carrier_name + '・' + pv.program.name : '',
+      sourceUrl: pv.version && pv.version.source_url && safeHttpUrl(pv.version.source_url) ? pv.version.source_url : ''
     });
-    var text = Ics.build(events);
-    if (isInLineClient()) {
-      // LINE 内のブラウザではファイルを保存できないことが多いので、最初からコピー用の表示にする
-      showIcsText(text, events);
-      return;
-    }
+  }
+  function icsText(items) {
+    return Ics.build(items.map(eventForReminder), { today: Calc.todayTokyo() });
+  }
+
+  // ファイルとして保存する（ダウンロード）。できなかったら false
+  function saveFile(text, filename, type) {
     try {
-      var blob = new Blob([text], { type: 'text/calendar;charset=utf-8' });
+      var blob = new Blob([text], { type: type });
       var url = URL.createObjectURL(blob);
       var a = el('a', { href: url, download: filename });
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+      // iPhone の「ダウンロードしますか？」で待っている間に消えないよう、長めに残す
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      return true;
     } catch (e) {
-      showIcsText(text, events);
+      console.warn('ファイルを保存できませんでした。', e);
+      return false;
     }
+  }
+  // ダウンロードが届かないことが多い環境：LINE の中のブラウザ、iPhone のホーム画面から開いたとき
+  function downloadUnreliable() {
+    return isInLineClient() || (isIos() && isStandalone());
+  }
+
+  function downloadIcs(items, filename) {
+    if (!items.length) return;
+    if (downloadUnreliable()) {
+      // 最初から、ダウンロード・Google カレンダー・コピーを選べる画面にする
+      showIcsText(items, filename);
+      return;
+    }
+    if (!saveFile(icsText(items), filename, 'text/calendar;charset=utf-8')) {
+      showIcsText(items, filename);
+      return;
+    }
+    // ダウンロードできても、カレンダーに入ったとは限らない。利用者が確かめるまで「未追加」のまま
+    askCalendarConfirm(items, 'file', true);
   }
 
   function isInLineClient() {
     return mode === 'liff' && !!window.liff && liff.isInClient();
   }
 
-  // Google カレンダーの「予定を作成」画面の URL（終日。終了日は翌日）
-  function googleCalendarUrl(ev) {
-    var d1 = ev.date.replace(/-/g, '');
-    var d2 = Calc.addDays(ev.date, 1).replace(/-/g, '');
-    return 'https://calendar.google.com/calendar/render?action=TEMPLATE' +
-      '&text=' + encodeURIComponent(ev.summary) +
-      '&dates=' + d1 + '/' + d2 +
-      '&details=' + encodeURIComponent(ev.description || '');
-  }
   function openExternal(url) {
     if (window.liff && mode === 'liff') liff.openWindow({ url: url, external: true });
-    else window.open(url, '_blank', 'noopener');
+    // 参照元（このサイトの URL）を Google などに送らない
+    else window.open(url, '_blank', 'noopener,noreferrer');
   }
 
-  // ダウンロードできない環境向け：内容を表示してコピーしてもらう
-  function showIcsText(text, events) {
+  // ダウンロードできない環境向け：もう一度ダウンロード／Google カレンダーに1件ずつ／内容をコピー
+  var dialogItems = [];
+  var dialogFilename = 'sumaho-kigen.ics';
+  function showIcsText(items, filename) {
+    dialogItems = items.slice();
+    dialogFilename = filename || 'sumaho-kigen.ics';
     var dlg = $('ics-dialog');
-    $('ics-text').value = text;
+    $('ics-text').value = icsText(dialogItems);
     $('ics-copy-status').textContent = '';
+    $('ics-retry').textContent = 'まとめて追加';
+    // ホーム画面から開いたときなどは、カレンダーが開かないことが多い。そのときは Google カレンダーへ案内する
+    $('ics-file-note').textContent = downloadUnreliable()
+      ? 'この画面からは開かないことがあります。開かなければ、下の Google カレンダーで追加してください。'
+      : 'ボタンを押して、カレンダーで「追加」を押します。';
     var ul = $('ics-gcal');
     ul.replaceChildren();
-    (events || []).forEach(function (ev) {
-      var url = googleCalendarUrl(ev);
+    dialogItems.forEach(function (r) {
+      var ev = eventForReminder(r);
+      var url = Ics.googleCalendarUrl(ev);
       ul.appendChild(el('li', {},
         el('a', {
-          href: url, target: '_blank', rel: 'noopener noreferrer', className: 'gcal-link',
-          onclick: function (e) { e.preventDefault(); openExternal(url); }
+          href: url, target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer', className: 'gcal-link',
+          onclick: function (e) { e.preventDefault(); openExternal(url); askCalendarConfirm([r], 'google'); }
         }, el('span', { className: 'gcal-date' }, jpDate(ev.date)), el('span', {}, ev.summary))));
     });
-    $('ics-gcal-block').hidden = !(events && events.length);
+    $('ics-gcal-block').hidden = dialogItems.length === 0;
+    renderCalendarConfirm();
     if (typeof dlg.showModal === 'function') dlg.showModal();
     else dlg.setAttribute('open', '');
-    $('ics-text').focus();
+    // 中身（ics-text）は見せないので、LINE 版では最初のリンク（なければ「閉じる」）に移す
+    (calendarMode ? $('ics-retry') : (ul.querySelector('a') || $('ics-close'))).focus();
   }
   function setupIcsDialog() {
     var dlg = $('ics-dialog');
     $('ics-copy').addEventListener('click', function () {
       var ta = $('ics-text');
-      var done = function () { $('ics-copy-status').textContent = 'コピーしました。カレンダーアプリやメモに貼り付けて、拡張子 .ics のファイルとして保存してください。'; };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(ta.value).then(done, function () { ta.select(); document.execCommand('copy'); done(); });
+      var done = function () {
+        $('ics-copy-status').textContent = 'コピーしました。メモ帳などに貼り付けて、名前の最後を「.ics」にして保存すると、カレンダーに取り込めます。';
+        askCalendarConfirm(dialogItems, 'file');
+      };
+      copyText(ta, done);
+    });
+    $('ics-retry').addEventListener('click', function () {
+      if (saveFile($('ics-text').value, dialogFilename, 'text/calendar;charset=utf-8')) {
+        askCalendarConfirm(dialogItems, 'file');
+        $('ics-copy-status').textContent = 'ダウンロードを始めました。カレンダーに入ったか確かめてください。';
       } else {
-        ta.select();
-        document.execCommand('copy');
-        done();
+        $('ics-copy-status').textContent = 'ダウンロードできませんでした。Google カレンダーのリンクを使ってください。';
       }
     });
     $('ics-close').addEventListener('click', function () {
       if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+    });
+    dlg.addEventListener('close', function () { renderList(); });
+  }
+  function copyText(ta, done) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(ta.value).then(done, function () { ta.select(); document.execCommand('copy'); done(); });
+    } else {
+      ta.select();
+      document.execCommand('copy');
+      done();
+    }
+  }
+
+  /* ------------------------------------------------------------------
+   * カレンダーで確認した印（カレンダー版）
+   * ダウンロード・コピー・Google カレンダーのリンクを押しただけでは「追加した」とはみなさない
+   * （取り込み画面でキャンセルした、ファイルが開かなかった、などが分からないため）。
+   * そのあと「カレンダーに予定と通知が入ったのを確認しましたか？」に「はい」と答えたときだけ印を付ける。
+   * 日付・名前・通知の日が変わったら（申込日の変更など）、印は古いものとして「未追加」に戻り、
+   * 前に追加した古い日付の予定を消すよう案内する。
+   * ------------------------------------------------------------------ */
+  function hasOwn(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function saveJson(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      console.warn('保存できませんでした。', e);
+      toast(STORAGE_ERROR_TEXT, true);
+      return false;
+    }
+  }
+  function loadJsonObject(key) {
+    try {
+      var o = JSON.parse(localStorage.getItem(key) || 'null');
+      if (o && typeof o === 'object' && !Array.isArray(o)) return o;
+    } catch (e) { /* 壊れていたら空にする */ }
+    return {};
+  }
+
+  // カレンダーに残っている古い予定 [{date, label}]
+  var Stale = {
+    load: function () {
+      try {
+        var a = JSON.parse(localStorage.getItem(CAL_STALE_KEY) || '[]');
+        if (Array.isArray(a)) {
+          return a.filter(function (x) {
+            return x && typeof x === 'object' && (x.date === '' || Calc.isYmd(x.date)) && typeof x.label === 'string';
+          });
+        }
+      } catch (e) { /* 壊れていたら空にする */ }
+      return [];
+    },
+    add: function (entries) {
+      var a = Stale.load();
+      entries.forEach(function (x) {
+        if (!a.some(function (y) { return y.date === x.date && y.label === x.label; })) a.push({ date: x.date || '', label: String(x.label || '') });
+      });
+      return saveJson(CAL_STALE_KEY, a);
+    },
+    clear: function () { try { localStorage.removeItem(CAL_STALE_KEY); } catch (e) { /* 何もしない */ } }
+  };
+
+  var CalAdded = {
+    load: function () { return loadJsonObject(CAL_ADDED_KEY); },
+    save: function (o) { return saveJson(CAL_ADDED_KEY, o); },
+    // {sig, date} または null（以前の形式の文字列も読む）
+    get: function (id) {
+      var o = CalAdded.load();
+      return hasOwn(o, id) ? Backup.normalizeAdded(o[id]) : null;
+    },
+    isAdded: function (r) {
+      var m = CalAdded.get(r.reminder_id);
+      return !!m && m.sig === Ics.signature(r);
+    },
+    // 前に追加した印があるのに中身が変わった期限 → 前の予定（古い日付）がカレンダーに残っている
+    changedMark: function (r) {
+      var m = CalAdded.get(r.reminder_id);
+      return m && m.sig !== Ics.signature(r) ? m : null;
+    },
+    mark: function (rs) {
+      var o = CalAdded.load();
+      var stale = [];
+      rs.forEach(function (r) {
+        var old = hasOwn(o, r.reminder_id) ? Backup.normalizeAdded(o[r.reminder_id]) : null;
+        // 古い内容の予定は、新しい予定を追加してもカレンダーに残る（UID が変わるため）。消すまで案内を続ける
+        if (old && old.sig !== Ics.signature(r)) stale.push({ date: old.date, label: r.label });
+        o[r.reminder_id] = { sig: Ics.signature(r), date: r.due_date };
+      });
+      if (stale.length) Stale.add(stale);
+      return CalAdded.save(o);
+    },
+    // 期限を削除したとき：カレンダーに追加していたものを「古い予定」として案内する。案内したら true
+    removed: function (rs) {
+      var o = CalAdded.load();
+      var stale = [];
+      rs.forEach(function (r) {
+        var m = hasOwn(o, r.reminder_id) ? Backup.normalizeAdded(o[r.reminder_id]) : null;
+        if (m) stale.push({ date: m.date || r.due_date, label: r.label });
+        delete o[r.reminder_id];
+      });
+      if (!stale.length) return false;
+      Stale.add(stale);
+      CalAdded.save(o);
+      return true;
+    },
+    // 「古い予定を消しました」：変わった期限の印を消す（その期限は「未追加」として残る）
+    forget: function (ids) {
+      var o = CalAdded.load();
+      ids.forEach(function (id) { delete o[id]; });
+      CalAdded.save(o);
+    },
+    // 消した期限の印を捨てる
+    prune: function (reminders) {
+      var o = CalAdded.load();
+      var ids = Object.create(null);
+      reminders.forEach(function (r) { ids[r.reminder_id] = true; });
+      var changed = false;
+      Object.keys(o).forEach(function (k) { if (!ids[k]) { delete o[k]; changed = true; } });
+      if (changed) CalAdded.save(o);
+    },
+    clear: function () {
+      try { localStorage.removeItem(CAL_ADDED_KEY); } catch (e) { /* 何もしない */ }
+      Stale.clear();
+    }
+  };
+
+  function upcomingReminders() {
+    var today = Calc.todayTokyo();
+    return sortedReminders().filter(function (r) { return r.due_date >= today; });
+  }
+  function unaddedReminders() {
+    return upcomingReminders().filter(function (r) { return !CalAdded.isAdded(r); });
+  }
+
+  // 画面に出す通知の説明。ファイルに入れる通知と同じ関数（Ics.alarmDays）から作る
+  function alarmDescription(r) {
+    var today = Calc.todayTokyo();
+    var days = Ics.alarmDays(r, today);
+    if (!days.length) return '通知：なし（期限が過ぎています）';
+    var text = '通知：' + days.map(function (n) { return n === 0 ? '当日' : n + '日前'; }).join('・') + 'の朝9時';
+    if (days.some(function (n) { return Calc.addDays(r.due_date, -n) === today; })) {
+      text += '。今日の9時を過ぎている場合、今日の分の通知は出ないことがあります';
+    }
+    return text;
+  }
+
+  // カレンダーに残っている古い予定（変更した期限の前の予定・削除した期限の予定）。過ぎた日付のものは出さない
+  function staleCalendarEntries() {
+    var today = Calc.todayTokyo();
+    var out = [];
+    sortedReminders().forEach(function (r) {
+      var m = CalAdded.changedMark(r);
+      if (m && (!m.date || m.date >= today)) out.push({ date: m.date, label: r.label, changedId: r.reminder_id, sameDate: m.date === r.due_date });
+    });
+    Stale.load().forEach(function (x) {
+      if (!x.date || x.date >= today) out.push({ date: x.date, label: x.label });
+    });
+    return out;
+  }
+  function staleText(x) {
+    var when = x.date ? jpDate(x.date) + ' ' : '';
+    return when + '「' + x.label + '」の古い予定を、カレンダーで消してください。' +
+      (x.sameDate ? '残すと、同じ予定が2つになります。' : '残すと、古い日付で通知が鳴ります。');
+  }
+
+  /* 「カレンダーに予定と通知が入ったのを確認しましたか？」（カレンダー版）
+   * pendingConfirm：[{id, sig, google}]。答えるまで、その期限は「カレンダー未追加」のまま */
+  var pendingConfirm = [];
+  function askCalendarConfirm(items, via, focus) {
+    if (!calendarMode || !items.length) return;
+    items.forEach(function (r) {
+      var sig = Ics.signature(r);
+      var prev = pendingConfirm.filter(function (p) { return p.id === r.reminder_id && p.sig === sig; })[0];
+      pendingConfirm = pendingConfirm.filter(function (p) { return p.id !== r.reminder_id; });
+      pendingConfirm.push({ id: r.reminder_id, sig: sig, google: via === 'google' || !!(prev && prev.google) });
+    });
+    renderCalendarConfirm();
+    if (focus) {
+      var panel = $('cal-confirm');
+      if (!panel.hidden) {
+        panel.focus();
+        if (panel.scrollIntoView) panel.scrollIntoView({ block: 'start' });
+      }
+    }
+  }
+  // まだ同じ内容で残っている期限だけ（途中で変更・削除されたものは除く）
+  function pendingReminders() {
+    return sortedReminders().filter(function (r) {
+      return pendingConfirm.some(function (p) { return p.id === r.reminder_id && p.sig === Ics.signature(r); });
+    });
+  }
+  function answerCalendarConfirm(yes) {
+    var items = pendingReminders();
+    pendingConfirm = [];
+    if (yes && items.length) {
+      if (CalAdded.mark(items)) toast('「カレンダーで確認済み」にしました');
+      if (nextStepIds.length && nextStepReminders().every(function (r) { return CalAdded.isAdded(r); })) nextStepIds = [];
+      var dlg = $('ics-dialog');
+      if (dlg.open || dlg.hasAttribute('open')) { if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open'); }
+    } else if (!yes) {
+      toast('「カレンダー未追加」のままにしました。あとで追加し直せます');
+    }
+    renderList();
+  }
+  // 確認の質問の中身を作る（一覧の上と、カレンダーに追加の画面の中の2か所）
+  function fillCalendarConfirm(box, items, idPrefix) {
+    box.replaceChildren();
+    var titleId = idPrefix + '-title';
+    box.setAttribute('aria-labelledby', titleId);
+    box.appendChild(el('h3', { id: titleId }, 'カレンダーに入りましたか？'));
+    box.appendChild(el('p', { className: 'hint' },
+      '予定を開いて、通知が付いているか確かめてください。', el('br'), '通知がなければ、自分で付けてください。'));
+    var ul = el('ul', { className: 'next-step-list' });
+    items.forEach(function (r) {
+      ul.appendChild(el('li', {}, jpDate(r.due_date) + '　' + r.label + '（' + alarmDescription(r) + '）'));
+    });
+    box.appendChild(ul);
+    var viaGoogle = items.some(function (r) {
+      return pendingConfirm.some(function (p) { return p.id === r.reminder_id && p.google; });
+    });
+    if (viaGoogle) {
+      box.appendChild(el('p', { className: 'notice notice-warn' },
+        el('strong', {}, 'Google のリンクで入れた予定には、このアプリの通知は付きません。'), el('br'),
+        '通知を自分で付けてから「はい」を押してください。'));
+    }
+    box.appendChild(el('p', { className: 'hint' }, '「はい」を押すまで「カレンダー未追加」のままです。'));
+    box.appendChild(el('div', { className: 'card-actions' },
+      el('button', { type: 'button', className: 'btn btn-primary', onclick: function () { answerCalendarConfirm(true); } }, 'はい'),
+      el('button', { type: 'button', className: 'btn btn-secondary', onclick: function () { answerCalendarConfirm(false); } }, 'まだ')));
+  }
+  function renderCalendarConfirm() {
+    var items = calendarMode ? pendingReminders() : [];
+    [['cal-confirm', 'cal-confirm'], ['ics-confirm', 'ics-confirm']].forEach(function (pair) {
+      var box = $(pair[0]);
+      if (!box) return;
+      box.hidden = items.length === 0;
+      if (items.length) fillCalendarConfirm(box, items, pair[1]);
+      else box.replaceChildren();
+    });
+  }
+
+  /* 登録した直後の「あと1ステップ：カレンダーに追加」と、未追加・古い予定のお知らせ（カレンダー版） */
+  var nextStepIds = [];
+  var nextStepTapped = false;
+  function nextStepReminders() {
+    var ids = {};
+    nextStepIds.forEach(function (id) { ids[id] = true; });
+    return sortedReminders().filter(function (r) { return ids[r.reminder_id]; });
+  }
+  // opts.popup：登録した直後など。「カレンダーに追加しますか？」の画面を前面に出す
+  function showNextStep(ids, opts) {
+    if (!calendarMode) return;
+    var today = Calc.todayTokyo();
+    nextStepIds = (ids || []).filter(function (id) {
+      return state.reminders.some(function (r) { return r.reminder_id === id && r.due_date >= today; });
+    });
+    nextStepTapped = false;
+    renderCalendarSteps();
+    if (nextStepIds.length) {
+      var card = $('next-step');
+      card.focus();
+      if (card.scrollIntoView) card.scrollIntoView({ block: 'start' });
+      if (opts && opts.popup) openCalOffer();
+    }
+  }
+
+  // 「カレンダーに追加して、通知を受け取りますか？」の画面（ポップアップ）
+  function nextStepLine(r) {
+    return jpDate(r.due_date) + '　' + r.label + '（' + alarmDescription(r) + '）';
+  }
+  function openCalOffer() {
+    var items = nextStepReminders();
+    var dlg = $('cal-offer-dialog');
+    if (!items.length || !dlg) return;
+    var ul = $('cal-offer-list');
+    ul.replaceChildren();
+    items.forEach(function (r) {
+      var li = el('li', {}, nextStepLine(r));
+      // 申込日などで日付が変わったときは、前に入れた古い予定を消すよう案内する
+      var m = CalAdded.changedMark(r);
+      if (m) li.appendChild(el('span', { className: 'stale-line' }, staleText({ date: m.date, label: r.label, sameDate: m.date === r.due_date })));
+      ul.appendChild(li);
+    });
+    if (typeof dlg.showModal === 'function') {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute('open', '');
+    }
+    $('cal-offer-add').focus();
+  }
+  function closeCalOffer() {
+    var dlg = $('cal-offer-dialog');
+    if (!dlg) return;
+    if (typeof dlg.close === 'function') { if (dlg.open) dlg.close(); } else dlg.removeAttribute('open');
+  }
+  function setupCalOffer() {
+    if (!$('cal-offer-dialog')) return;
+    $('cal-offer-add').addEventListener('click', function () {
+      var items = nextStepReminders();
+      // 先に閉じる（このあと開く「カレンダーに追加」の画面と重ならないように）
+      closeCalOffer();
+      if (!items.length) { hideNextStep(); return; }
+      nextStepTapped = true;
+      downloadIcs(items, 'sumaho-kigen-' + items[0].due_date + '.ics');
+      renderList();
+    });
+    $('cal-offer-later').addEventListener('click', function () {
+      closeCalOffer();
+      toast('あとで一覧から追加できます');
+      hideNextStep();
+      maybeShowA2hsHint();
+    });
+  }
+  function hideNextStep() {
+    nextStepIds = [];
+    nextStepTapped = false;
+    renderCalendarSteps();
+  }
+  function renderCalendarSteps() {
+    var card = $('next-step');
+    var banner = $('unadded-banner');
+    var staleBanner = $('stale-banner');
+    renderCalendarConfirm();
+    if (!calendarMode) { card.hidden = true; banner.hidden = true; staleBanner.hidden = true; return; }
+    var pending = nextStepReminders();
+    card.hidden = pending.length === 0;
+    if (pending.length) {
+      var ul = $('next-step-list');
+      ul.replaceChildren();
+      pending.forEach(function (r) {
+        var li = el('li', {}, nextStepLine(r));
+        var m = CalAdded.changedMark(r);
+        if (m) {
+          li.appendChild(el('span', { className: 'stale-line' },
+            staleText({ date: m.date, label: r.label, sameDate: m.date === r.due_date })));
+        }
+        ul.appendChild(li);
+      });
+      var detail = $('next-step-detail');
+      if (nextStepTapped) {
+        detail.replaceChildren('追加したら、予定の通知を確かめてください。', el('br'), '開かなかったときは「ほかの方法で追加」へ。');
+      } else {
+        detail.replaceChildren('下のボタンを押し、カレンダーで「追加」を押します。', el('br'), '予定を開いて、通知が付いているか確かめてください。');
+      }
+      $('next-step-add').textContent = nextStepTapped ? 'もう一度追加' : 'カレンダーに追加';
+      $('next-step-later').textContent = nextStepTapped ? '閉じる' : 'あとで';
+    }
+    var waiting = pendingReminders().map(function (r) { return r.reminder_id; });
+    var unadded = unaddedReminders().filter(function (r) {
+      return nextStepIds.indexOf(r.reminder_id) < 0 && waiting.indexOf(r.reminder_id) < 0;
+    });
+    banner.hidden = unadded.length === 0;
+    if (unadded.length) {
+      $('unadded-text').replaceChildren('カレンダー未追加が' + unadded.length + '件あります。', el('br'), '追加しないと、通知は届きません。');
+    }
+    // 古い予定のお知らせ（あと1ステップに出ている分は、そちらで案内する）
+    var stale = staleCalendarEntries().filter(function (x) { return !(x.changedId && nextStepIds.indexOf(x.changedId) >= 0); });
+    staleBanner.hidden = stale.length === 0;
+    var sl = $('stale-list');
+    sl.replaceChildren();
+    stale.forEach(function (x) { sl.appendChild(el('li', {}, staleText(x))); });
+  }
+  function setupCalendarSteps() {
+    $('next-step-add').addEventListener('click', function () {
+      var items = nextStepReminders();
+      if (!items.length) { hideNextStep(); return; }
+      nextStepTapped = true;
+      downloadIcs(items, 'sumaho-kigen-' + items[0].due_date + '.ics');
+      renderList();
+    });
+    $('next-step-help').addEventListener('click', function () {
+      var items = nextStepReminders();
+      if (items.length) showIcsText(items, 'sumaho-kigen-' + items[0].due_date + '.ics');
+    });
+    $('next-step-later').addEventListener('click', function () {
+      if (!nextStepTapped) toast('あとで一覧から追加できます');
+      hideNextStep();
+      maybeShowA2hsHint();
+    });
+    $('unadded-add').addEventListener('click', function () {
+      var items = unaddedReminders();
+      if (items.length) downloadIcs(items, 'sumaho-kigen-unadded.ics');
+      renderList();
+    });
+    $('unadded-help').addEventListener('click', function () {
+      var items = unaddedReminders();
+      if (items.length) showIcsText(items, 'sumaho-kigen-unadded.ics');
+    });
+    $('stale-done').addEventListener('click', function () {
+      var changedIds = staleCalendarEntries().filter(function (x) { return x.changedId; }).map(function (x) { return x.changedId; });
+      if (changedIds.length) CalAdded.forget(changedIds);
+      Stale.clear();
+      toast('古い予定のお知らせを閉じました');
+      renderList();
     });
   }
 
@@ -1285,13 +1771,21 @@
         if (res.error === 'NO_VERSION' || res.error === 'NEED_JOIN_YM' || res.error === 'MANUAL_ONLY') { switchToManual(program); return; }
         if (!res.data) return;
         resetProgramForm();
+        var ids = (res.data.reminders || []).map(function (r) { return r.reminder_id; });
         if (res.data.merged) {
           // 同じ端末（同じプログラム・同じ受付開始日）の登録があった：新しい契約は作られない
           toast(payload.applyDate ? '同じ端末の登録に申込日を反映しました' : 'この端末はすでに登録されています');
-          refresh().then(function () { selectTab('list'); });
+          refresh().then(function () {
+            selectTab('list');
+            // 申込日で回収・査定完了期限が増えた・変わったときは、カレンダーへの追加を案内する
+            if (payload.applyDate) showNextStep(ids.filter(function (id) {
+              var r = state.reminders.filter(function (x) { return x.reminder_id === id; })[0];
+              return r && !CalAdded.isAdded(r);
+            }), { popup: true });
+          });
           return;
         }
-        afterAdded();
+        afterAdded(ids);
       });
     });
 
@@ -1318,7 +1812,7 @@
         if (!res || !res.data) return;
         $('form-option').reset();
         $('o-start').value = Calc.todayTokyo();
-        afterAdded();
+        afterAdded(reminderIdsOf(res.data));
       });
     });
 
@@ -1332,7 +1826,7 @@
       api('addReminder', { kind: 'discount', name: name, endYm: ym }).then(function (res) {
         if (!res || !res.data) return;
         $('form-discount').reset();
-        afterAdded();
+        afterAdded(reminderIdsOf(res.data));
       });
     });
 
@@ -1346,16 +1840,21 @@
       api('addReminder', { kind: 'custom', label: label, dueDate: date }).then(function (res) {
         if (!res || !res.data) return;
         $('form-custom').reset();
-        afterAdded();
+        afterAdded(reminderIdsOf(res.data));
       });
     });
   }
 
-  function afterAdded() {
+  function reminderIdsOf(data) {
+    return data && data.reminder ? [data.reminder.reminder_id] : [];
+  }
+  // ids：いま登録した期限。カレンダー版では「あと1ステップ：カレンダーに追加」を出す
+  function afterAdded(ids) {
     toast('登録しました');
     refresh().then(function () {
       selectTab('list');
-      maybeShowA2hsHint();
+      if (calendarMode) showNextStep(ids || [], { popup: true });
+      else maybeShowA2hsHint();
     });
   }
 
@@ -1456,12 +1955,18 @@
       });
     });
     $('delete-all').addEventListener('click', function () {
-      if (!window.confirm('登録したデータをすべて削除します。元に戻せません。よろしいですか？')) return;
+      var msg = calendarMode
+        ? 'この端末に保存した期限のデータをすべて削除します。元に戻せません（カレンダーに追加した予定は消えません）。よろしいですか？'
+        : '登録したデータをすべて削除します。元に戻せません。よろしいですか？';
+      if (!window.confirm(msg)) return;
       api('deleteAll').then(function (res) {
         if (!res || !res.data) return;
         state = { notifyEnabled: true, contracts: [], reminders: [] };
         localStorage.removeItem(CONSENT_KEY);
         localStorage.removeItem(A2HS_HINT_KEY);
+        CalAdded.clear();
+        nextStepIds = [];
+        pendingConfirm = [];
         $('a2hs-hint').hidden = true;
         renderList();
         toast('すべてのデータを削除しました');
@@ -1475,8 +1980,84 @@
     });
   }
 
+  /* ------------------------------------------------------------------
+   * データの書き出し・読み込み（カレンダー版）。確かめる処理は liff/backup.js
+   * ------------------------------------------------------------------ */
+  var BACKUP_TYPE = 'application/json;charset=utf-8';
+  function backupText() {
+    return JSON.stringify(Backup.build(state, CalAdded.load(), new Date().toISOString()), null, 2);
+  }
+  function openBackupDialog(prefill) {
+    var dlg = $('backup-dialog');
+    $('backup-textarea').value = prefill || '';
+    $('backup-status').textContent = prefill ? '書き出す内容です。「コピー」を押して保管してください。' : '保管しておいた内容を貼り付けて「読み込む」を押してください。';
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    $('backup-textarea').focus();
+  }
+  function closeBackupDialog() {
+    var dlg = $('backup-dialog');
+    if (typeof dlg.close === 'function') dlg.close(); else dlg.removeAttribute('open');
+  }
+  function importBackupText(text, statusNode) {
+    var res = Backup.parse(text);
+    if (!res.ok) {
+      if (statusNode) statusNode.textContent = res.error;
+      toast('読み込めませんでした：' + res.error, true);
+      return;
+    }
+    var d = res.data;
+    var when = d.exported_at && !isNaN(Date.parse(d.exported_at)) ? new Date(d.exported_at).toLocaleString('ja-JP') : '不明';
+    var msg = 'いまの登録（期限' + state.reminders.length + '件）を、読み込んだデータ（期限' + d.reminders.length + '件、書き出した日時：' + when + '）で置き換えます。\n' +
+      'いまの登録は消えます。よろしいですか？';
+    if (!window.confirm(msg)) return;
+    // 前の端末で「カレンダーで確認済み」だった印は、この端末のカレンダーには当てはまらないことがある（別のカレンダー・別のアカウント）
+    var hasMarks = Object.keys(d.calendar_added || {}).length > 0;
+    var keepMarks = hasMarks && window.confirm('この端末のカレンダーに、前の予定（通知つき）がすでに入っていますか？\nOK＝入っている／キャンセル＝入っていない（あとで追加する）');
+    api('replaceAll', { contracts: d.contracts, reminders: d.reminders, calendar_added: d.calendar_added }).then(function (r) {
+      if (!r || !r.data) return;
+      CalAdded.save(keepMarks ? (r.data.calendar_added || {}) : {});
+      nextStepIds = [];
+      pendingConfirm = [];
+      closeBackupDialog();
+      refresh().then(function () {
+        selectTab('list');
+        toast('読み込みました。カレンダーに予定がない期限だけ、一覧の「カレンダーに追加」で追加してください');
+      });
+    });
+  }
+  function setupBackup() {
+    $('backup-export').addEventListener('click', function () {
+      if (!state.reminders.length && !state.contracts.length) { toast('書き出す登録がありません', true); return; }
+      var text = backupText();
+      var name = 'sumaho-kigen-backup-' + Calc.todayTokyo() + '.json';
+      if (downloadUnreliable() || !saveFile(text, name, BACKUP_TYPE)) { openBackupDialog(text); return; }
+      toast('書き出しました。ファイルを大切に保管してください');
+    });
+    $('backup-text').addEventListener('click', function () {
+      openBackupDialog(state.reminders.length || state.contracts.length ? backupText() : '');
+    });
+    var file = $('backup-file');
+    file.addEventListener('change', function () {
+      var f = file.files && file.files[0];
+      file.value = '';
+      if (!f) return;
+      if (f.size > Backup.MAX_FILE_CHARS) { toast('ファイルが大きすぎます。このアプリで書き出したファイルを選んでください。', true); return; }
+      var reader = new FileReader();
+      reader.onload = function () { importBackupText(String(reader.result || ''), null); };
+      reader.onerror = function () { toast('ファイルを読めませんでした。', true); };
+      reader.readAsText(f);
+    });
+    $('backup-copy').addEventListener('click', function () {
+      copyText($('backup-textarea'), function () { $('backup-status').textContent = 'コピーしました。メモアプリなどに貼り付けて保管してください。'; });
+    });
+    $('backup-paste-import').addEventListener('click', function () {
+      importBackupText($('backup-textarea').value, $('backup-status'));
+    });
+    $('backup-close').addEventListener('click', closeBackupDialog);
+  }
+
   // テスト用に計算部分だけ公開する（画面の動作には使わない）
-  window.SumahoKigen = { Ics: Ics };
+  window.SumahoKigen = { Ics: Ics, Backup: Backup };
 
   /* ------------------------------------------------------------------
    * ホーム画面に追加
@@ -1485,7 +2066,10 @@
    * - ホーム画面から起動中（standalone）はボタンも案内も出さない
    * ------------------------------------------------------------------ */
   var A2HS_HINT_KEY = 'sumahoKigen.a2hsHint';
-  var A2HS_DESC = '追加したアイコンから、ワンタップで LINE のこの画面を開けます。';
+  var A2HS_DESC = !calendarMode ? '追加したアイコンから、ワンタップで LINE のこの画面を開けます。'
+    : '追加したアイコンから、ワンタップでこの画面を開けます。' + (isIos()
+      ? 'iPhone では、ホーム画面のアイコンから開いた画面と Safari で開いた画面とで、登録した内容が別々に保存されます。Safari で登録した内容は、Safari で「データを書き出す」→ アイコンから開いて「データを読み込む」で移せます。'
+      : '');
   var deferredInstall = null;
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();

@@ -477,7 +477,10 @@ test('規約・ポリシー：カレンダー版の内容（LINE・サーバー�
   const privacy = fs.readFileSync(path.join(root, 'liff', 'privacy.html'), 'utf8');
   [terms, privacy].forEach((t) => {
     assert.ok(!/LINE|userId|Apps Script|スプレッドシート/.test(t), 'LINE やサーバー保存の記述が残っている');
-    ['（運営者名）', '（お問い合わせ先）', '（制定日）'].forEach((ph) => assert.ok(t.includes(ph), ph));
+    ['（運営者名）', '（お問い合わせ先）'].forEach((ph) => assert.ok(!t.includes(ph), '空欄が残っている: ' + ph));
+    assert.ok(t.includes('（制定日）'), '制定日は公開日に埋める');
+    assert.ok(t.includes('運営者：スマホ期限リマインダー運営'), '運営者名');
+    assert.ok(t.includes('https://docs.google.com/forms/d/e/1FAIpQLSeKzb5p-Rt9cOV_ktFVeg1WvxNTgZhkQNgL3kvsj9n5NoVd9A/viewform'), '問い合わせフォーム');
   });
   ['localStorage', 'Cloudflare', 'Google カレンダー', 'アクセス解析'].forEach((w) => assert.ok(privacy.includes(w), w));
   const app = fs.readFileSync(path.join(root, 'liff', 'app.js'), 'utf8');

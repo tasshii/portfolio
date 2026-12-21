@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- スマホ期限リマインダーのアイコン（カレンダーと通知のベル）。
+       maskable 対応のため背景は全面塗り、絵柄は中心から半径 205px（80%）の安全領域に収める。 -->
+  <title>スマホ期限リマインダー</title>
+  <rect width="512" height="512" fill="#047a38"/>
+  <!-- カレンダー -->
+  <rect x="128" y="146" width="224" height="206" rx="26" fill="#ffffff"/>
+  <path d="M128 172a26 26 0 0 1 26-26h172a26 26 0 0 1 26 26v26H128z" fill="#c9ecd6"/>
+  <rect x="172" y="120" width="22" height="52" rx="11" fill="#ffffff" stroke="#035e2b" stroke-width="6"/>
+  <rect x="286" y="120" width="22" height="52" rx="11" fill="#ffffff" stroke="#035e2b" stroke-width="6"/>
+  <g fill="#9fd8b4">
+    <rect x="152" y="218" width="40" height="34" rx="7"/>
+    <rect x="220" y="218" width="40" height="34" rx="7"/>
+    <rect x="288" y="218" width="40" height="34" rx="7"/>
+    <rect x="152" y="272" width="40" height="34" rx="7"/>
+    <rect x="220" y="272" width="40" height="34" rx="7" fill="#047a38"/>
+  </g>
+  <!-- 通知のベル -->
+  <circle cx="324" cy="318" r="64" fill="#ffc83d" stroke="#ffffff" stroke-width="10"/>
+  <g transform="translate(324 316) scale(1.15)" fill="#3a2a00">
+    <circle cx="0" cy="-33" r="6"/>
+    <path d="M-25 12C-25-12-17-29 0-29S25-12 25 12L33 22H-33Z"/>
+    <circle cx="0" cy="29" r="8"/>
+  </g>
+</svg>

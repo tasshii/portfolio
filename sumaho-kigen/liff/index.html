@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#047a38">
+  <meta name="color-scheme" content="light">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="期限リマインダー">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180">
+  <meta name="robots" content="noindex">
+  <title>スマホ期限リマインダー</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">本文へ移動</a>
+
+  <header class="app-header">
+    <div class="header-row">
+      <h1 class="app-title">スマホ期限リマインダー</h1>
+      <span id="mode-badge" class="badge badge-demo" data-only="line" hidden>デモモード</span>
+    </div>
+    <p id="disclaimer" class="disclaimer">情報は掲載時点のものです。必ず公式サイトで確認してください。</p>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <main id="main" tabindex="-1">
+    <p id="boot-message" class="boot">読み込み中…</p>
+
+    <!-- ホーム画面のアイコンから起動したとき：LINE で開くための入口 -->
+    <section id="launcher" class="launcher" aria-labelledby="launcher-title" hidden>
+      <img src="icons/icon-192.png" alt="" width="96" height="96" class="launcher-icon">
+      <h2 id="launcher-title">スマホ期限リマインダー</h2>
+      <p>登録や確認は LINE の中で行います。下のボタンを押すと LINE が開きます。</p>
+      <a id="launcher-link" class="btn btn-primary btn-block" href="https://liff.line.me/">LINE で開く</a>
+      <p class="hint">LINE が開かないときは、LINE アプリを最新にしてから、もう一度押してください。</p>
+    </section>
+
+    <!-- 0. 友だち追加のお願い（LIFF モードで友だちでないとき） -->
+    <section id="friend-gate" class="card" aria-labelledby="friend-gate-title" hidden>
+      <h2 id="friend-gate-title" tabindex="-1">友だち追加のお願い</h2>
+      <p>通知を受け取るには、公式アカウントの友だち追加が必要です。</p>
+      <p class="hint">友だち追加すると、期限が近づいたときに LINE でお知らせが届きます。ブロックすると、登録したデータは削除されます。</p>
+      <button type="button" id="friend-add" class="btn btn-primary btn-block">公式アカウントを友だち追加する</button>
+      <p id="friend-add-missing" class="notice notice-warn" hidden>トーク画面から公式アカウントを友だち追加してください。</p>
+      <button type="button" id="friend-recheck" class="btn btn-secondary btn-block">追加したので続ける</button>
+    </section>
+
+    <!-- 1. 初回の同意 -->
+    <section id="consent" class="card" aria-labelledby="consent-title" hidden>
+      <h2 id="consent-title">はじめに</h2>
+      <p data-only="line" hidden>キャリアの端末返却期限や、無料オプションの解約日などを登録しておくと、期限の前に LINE でお知らせします。</p>
+      <p data-only="calendar">キャリアの端末返却期限や、無料オプションの解約日などを計算して、あなたのスマホのカレンダーに予定として追加できます。期限が近づくと、カレンダーの通知でお知らせが届きます。</p>
+      <ul class="plain-list">
+        <li data-only="line" hidden>保存するのは LINE の userId と、あなたが登録した期限の情報だけです。氏名や電話番号は取得しません。</li>
+        <li data-only="calendar">登録した内容は、この端末のブラウザの中にだけ保存します。運営者のサーバーには送りません。氏名や電話番号は取得しません。</li>
+        <li data-only="calendar"><strong>このアプリ自体は通知を送りません。</strong>登録したら「カレンダーに追加」まで行ってください。</li>
+        <li data-only="calendar">ブラウザのデータを消したり、スマホを買い替えたりすると、登録が消えます。「設定」からデータを書き出しておけます。</li>
+        <li>期限の計算は目安です。必ず各社の公式サイトで確認してください。</li>
+        <li>割高診断には広告（PR）を含みます。</li>
+      </ul>
+      <p class="links-inline">
+        <a href="terms.html">利用規約</a>
+        <a href="privacy.html">プライバシーポリシー</a>
+      </p>
+      <form id="consent-form" novalidate>
+        <div class="check-row">
+          <input type="checkbox" id="consent-check" required>
+          <label for="consent-check">利用規約とプライバシーポリシーに同意します</label>
+        </div>
+        <button type="submit" id="consent-submit" class="btn btn-primary btn-block" disabled>同意してはじめる</button>
+      </form>
+    </section>
+
+    <div id="app" hidden>
+      <nav class="tabs" role="tablist" aria-label="メニュー">
+        <button type="button" role="tab" id="tab-btn-list" aria-controls="tab-list" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg><span>一覧</span></button>
+        <button type="button" role="tab" id="tab-btn-add" aria-controls="tab-add" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>追加</span></button>
+        <button type="button" role="tab" id="tab-btn-diag" aria-controls="tab-diag" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M16 16l5 5"/><path d="M8.5 8l2.5 3.5L13.5 8M8.5 12h5M11 11.5V15"/></svg><span>割高診断</span></button>
+        <button type="button" role="tab" id="tab-btn-settings" aria-controls="tab-settings" aria-selected="false" tabindex="-1"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>設定</span></button>
+      </nav>
+
+      <!-- 2. 一覧 -->
+      <section id="tab-list" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-list" tabindex="0">
+        <div class="section-head">
+          <h2>期限の一覧</h2>
+          <button type="button" id="ics-all" class="btn btn-secondary btn-small">すべてカレンダーに追加</button>
+        </div>
+
+        <!-- カレンダーに追加の操作のあと：予定と通知が入ったかを利用者に確かめてもらう（カレンダー版。中身は app.js が作る） -->
+        <section id="cal-confirm" class="card cal-confirm" tabindex="-1" hidden></section>
+
+        <!-- 変更・削除した期限の古い予定がカレンダーに残っているとき（カレンダー版） -->
+        <div id="stale-banner" class="notice notice-danger" role="region" aria-label="カレンダーに残っている古い予定のお知らせ" hidden>
+          <p><strong>古い予定が残っています。</strong><br>カレンダーで、次の予定を消してください。</p>
+          <ul id="stale-list"></ul>
+          <div class="card-actions">
+            <button type="button" id="stale-done" class="btn btn-secondary btn-small">古い予定を消しました</button>
+          </div>
+        </div>
+
+        <!-- 登録した直後：カレンダーに追加する手順（カレンダー版） -->
+        <section id="next-step" class="card next-step" aria-labelledby="next-step-title" tabindex="-1" hidden>
+          <h3 id="next-step-title"><span class="step-no">!</span>あと1ステップ：カレンダーに追加</h3>
+          <p><strong>通知は、スマホのカレンダーから出ます。</strong><br>追加しないと、通知は届きません。</p>
+          <p id="next-step-detail" class="hint"></p>
+          <details class="more">
+            <summary>くわしく</summary>
+            <p class="hint">Android は、カレンダーのアプリによって開けなかったり、通知が入らなかったりします。</p>
+          </details>
+          <ul id="next-step-list" class="next-step-list"></ul>
+          <button type="button" id="next-step-add" class="btn btn-primary btn-block">カレンダーに追加</button>
+          <div class="card-actions">
+            <button type="button" id="next-step-help" class="btn btn-ghost btn-small">ほかの方法で追加</button>
+            <button type="button" id="next-step-later" class="btn btn-ghost btn-small">あとで</button>
+          </div>
+        </section>
+
+        <!-- カレンダーに追加していない期限があるとき（カレンダー版） -->
+        <div id="unadded-banner" class="notice notice-warn" role="region" aria-label="カレンダー未追加のお知らせ" hidden>
+          <p id="unadded-text"></p>
+          <div class="card-actions">
+            <button type="button" id="unadded-add" class="btn btn-primary btn-small">まとめて追加</button>
+            <button type="button" id="unadded-help" class="btn btn-ghost btn-small">ほかの方法で追加</button>
+          </div>
+        </div>
+        <p id="calendar-note" class="hint" data-only="calendar">通知は、カレンダーに追加した予定から出ます。</p>
+        <div id="a2hs-hint" class="hint-banner" role="region" aria-label="ホーム画面に追加のご案内" hidden>
+          <p id="a2hs-hint-text">次から開きやすくするために、ホーム画面に追加できます。追加したアイコンから、ワンタップでこの画面を開けます。</p>
+          <div class="card-actions">
+            <button type="button" id="a2hs-hint-go" class="btn btn-secondary btn-small">追加のしかたを見る</button>
+            <button type="button" id="a2hs-hint-close" class="btn btn-ghost btn-small">閉じる</button>
+          </div>
+        </div>
+        <p id="list-empty" class="empty" hidden>まだ登録がありません。「追加」から登録してください。</p>
+        <ul id="reminder-list" class="reminder-list"></ul>
+
+        <div id="contracts-block" hidden>
+          <h3>登録した端末プログラム</h3>
+          <p class="hint">プログラムを削除すると、そのプログラムから作った期限もまとめて消えます。</p>
+          <ul id="contract-list" class="contract-list"></ul>
+        </div>
+      </section>
+
+      <!-- 3. 追加 -->
+      <section id="tab-add" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-add" tabindex="0" hidden>
+        <h2>期限を追加</h2>
+        <fieldset class="kind-picker">
+          <legend>何を登録しますか</legend>
+          <div class="kind-options">
+            <label class="kind-option"><input type="radio" name="kind" value="program" checked><span>端末の返却</span></label>
+            <label class="kind-option"><input type="radio" name="kind" value="option"><span>無料オプション</span></label>
+            <label class="kind-option"><input type="radio" name="kind" value="discount"><span>割引の終了</span></label>
+            <label class="kind-option"><input type="radio" name="kind" value="custom"><span>自由に入力</span></label>
+          </div>
+        </fieldset>
+
+        <!-- 端末プログラム -->
+        <form id="form-program" class="card add-form" data-kind="program" novalidate>
+          <h3>端末返却プログラム</h3>
+
+          <!-- ステップ1：キャリア -->
+          <fieldset class="step" id="p-step-carrier">
+            <legend><span class="step-no">1</span>端末を買ったキャリア</legend>
+            <p class="hint" id="p-carrier-note">いま使っている回線の会社ではなく、端末を買ったときのキャリアを選んでください。</p>
+            <div class="kind-options carrier-options" id="p-carriers"></div>
+          </fieldset>
+
+          <!-- ステップ2：返却プログラム -->
+          <fieldset class="step" id="p-step-program" hidden>
+            <legend><span class="step-no">2</span>返却プログラム</legend>
+            <div class="radio-list" id="p-programs"></div>
+          </fieldset>
+
+          <!-- 計算しない・わからないときの案内 -->
+          <div id="p-manual" class="notice notice-warn" hidden>
+            <p id="p-manual-text"></p>
+            <button type="button" id="p-manual-btn" class="btn btn-secondary btn-small">確認した日付を手入力する</button>
+          </div>
+
+          <!-- ステップ3：日付 -->
+          <fieldset class="step" id="p-step-dates" hidden>
+            <legend><span class="step-no">3</span>日付</legend>
+            <div class="field" id="p-date-field" hidden>
+              <label for="p-date">購入日（プログラムの加入日）</label>
+              <input type="date" id="p-date">
+            </div>
+            <div class="field" id="p-ym-field" hidden>
+              <label for="p-ym">加入年月（契約画面で確認した年月）</label>
+              <input type="month" id="p-ym" placeholder="2025-01" pattern="\d{4}-\d{2}">
+              <p class="hint" id="p-ym-note"></p>
+              <div class="check-row">
+                <input type="checkbox" id="p-ym-unknown">
+                <label for="p-ym-unknown" class="check-label">加入年月を確認できない</label>
+              </div>
+            </div>
+            <div id="p-confirmed-field" hidden>
+              <div class="field">
+                <label for="p-start">特典の受付開始日（My Y!mobile に表示された日）<span class="req">必須</span></label>
+                <input type="date" id="p-start" aria-describedby="p-start-hint">
+                <p class="hint" id="p-start-hint">My Y!mobile の契約内容に表示される日付を入れてください。</p>
+                <div class="check-row">
+                  <input type="checkbox" id="p-start-unknown">
+                  <label for="p-start-unknown" class="check-label">受付開始日を確認できない</label>
+                </div>
+              </div>
+              <div class="field">
+                <label for="p-apply">申込日（申し込んだ場合のみ）<span class="opt">任意</span></label>
+                <input type="date" id="p-apply">
+              </div>
+              <div class="field">
+                <label for="p-purchase-ref">購入日（参考表示用・任意）<span class="opt">任意</span></label>
+                <input type="date" id="p-purchase-ref" aria-describedby="p-purchase-ref-hint">
+                <p class="hint" id="p-purchase-ref-hint">購入日から数えた目安を参考として表示します。通知やカレンダーには使いません。</p>
+              </div>
+            </div>
+          </fieldset>
+
+          <div id="p-preview" class="preview" aria-live="polite"></div>
+          <button type="submit" id="p-submit" class="btn btn-primary btn-block" disabled>この内容で登録</button>
+        </form>
+
+        <!-- 無料オプション -->
+        <form id="form-option" class="card add-form" data-kind="option" novalidate hidden>
+          <h3>無料オプション・無料体験</h3>
+          <div class="field">
+            <label for="o-name">名前</label>
+            <input type="text" id="o-name" maxlength="50" required placeholder="例：〇〇パス（初月無料）" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="o-start">加入日</label>
+            <input type="date" id="o-start">
+            <p class="hint">下の補助ボタンで終了日を計算するときに使います。</p>
+          </div>
+          <div class="helper-row">
+            <button type="button" id="o-first-month" class="btn btn-secondary btn-small">初月無料（加入月の月末）</button>
+          </div>
+          <div class="helper-row">
+            <label for="o-days" class="inline-label">無料の日数</label>
+            <input type="number" id="o-days" min="1" max="366" inputmode="numeric" class="input-short" value="31">
+            <button type="button" id="o-days-apply" class="btn btn-secondary btn-small">日間無料で計算</button>
+          </div>
+          <p class="hint">「○日間無料」は加入日を1日目として数えます。サービスによって数え方が違うので、公式の案内も確認してください。</p>
+          <div class="field">
+            <label for="o-until">無料期間の終了日</label>
+            <input type="date" id="o-until" required>
+          </div>
+          <p class="hint"><span data-only="line" hidden>終了日の3日前と当日にお知らせします。</span><span data-only="calendar">カレンダーに追加すると、終了日の3日前と当日の朝9時に通知が出ます。</span></p>
+          <button type="submit" class="btn btn-primary btn-block">登録</button>
+        </form>
+
+        <!-- 割引終了 -->
+        <form id="form-discount" class="card add-form" data-kind="discount" novalidate hidden>
+          <h3>割引の終了</h3>
+          <div class="field">
+            <label for="d-name">名前</label>
+            <input type="text" id="d-name" maxlength="50" required placeholder="例：〇〇割" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="d-month">割引が終わる月</label>
+            <input type="month" id="d-month" required placeholder="2027-03" pattern="\d{4}-\d{2}">
+          </div>
+          <p class="hint"><span data-only="line" hidden>その月の1日を期限として、30日前と当日にお知らせします。</span><span data-only="calendar">その月の1日を期限として、カレンダーに追加すると30日前と当日の朝9時に通知が出ます。</span></p>
+          <button type="submit" class="btn btn-primary btn-block">登録</button>
+        </form>
+
+        <!-- 自由入力 -->
+        <form id="form-custom" class="card add-form" data-kind="custom" novalidate hidden>
+          <h3>自由に入力</h3>
+          <div class="field">
+            <label for="c-label">名前</label>
+            <input type="text" id="c-label" maxlength="50" required placeholder="例：動画配信の無料体験" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="c-date">日付</label>
+            <input type="date" id="c-date" required>
+          </div>
+          <p class="hint"><span data-only="line" hidden>3日前と当日にお知らせします。</span><span data-only="calendar">カレンダーに追加すると、3日前と当日の朝9時に通知が出ます。</span></p>
+          <button type="submit" class="btn btn-primary btn-block">登録</button>
+        </form>
+      </section>
+
+      <!-- 4. 割高診断 -->
+      <section id="tab-diag" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-diag" tabindex="0" hidden>
+        <div class="section-head">
+          <h2>割高診断</h2>
+          <span class="badge badge-pr">PR</span>
+        </div>
+        <p class="hint">入力した内容はこの画面の中だけで計算します。サーバーへの送信や保存はしません。</p>
+        <form id="form-diag" class="card" novalidate>
+          <fieldset class="radio-group">
+            <legend>今の月額料金（端末代の分割払いを除く）</legend>
+            <div id="diag-fee" class="radio-list"></div>
+          </fieldset>
+          <fieldset class="radio-group">
+            <legend>毎月のデータ使用量</legend>
+            <div id="diag-data" class="radio-list"></div>
+          </fieldset>
+          <button type="submit" class="btn btn-primary btn-block">診断する</button>
+        </form>
+        <div id="diag-result" class="card result" aria-live="polite" hidden></div>
+        <div class="card basis">
+          <h3>判定の根拠</h3>
+          <ul class="plain-list">
+            <li>格安SIMの料金の目安：<span id="diag-updated">（読み込み中）</span>時点の当サービスの調べです。</li>
+            <li>計算方法：選んだ月額料金の帯の下限と上限から、同じデータ量の格安SIMの一般的な月額（目安）を引いて、節約できる額の幅を出しています。12倍した額を1年分の目安としています。</li>
+            <li>通話料・オプション料・端末代・解約金や、家族割などの割引は考慮していません。</li>
+          </ul>
+          <p class="disclaimer-inline">この診断は目安です。特定の会社の料金を保証するものではありません。乗り換えの前に、必ず各社の公式サイトで料金と条件を確認してください。</p>
+        </div>
+        <div id="affiliate-block" class="card" hidden>
+          <div class="section-head">
+            <h3>格安SIMの例</h3>
+            <span class="badge badge-pr">PR</span>
+          </div>
+          <p class="hint">以下は広告（アフィリエイトリンク）です。リンク先で申し込みがあると、運営者が報酬を受け取ることがあります。表示順は料金の安さやおすすめ度を表すものではありません。</p>
+          <ul id="affiliate-list" class="affiliate-list"></ul>
+        </div>
+      </section>
+
+      <!-- 5. 設定 -->
+      <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-settings" tabindex="0" hidden>
+        <h2>設定</h2>
+        <div class="card" data-only="calendar">
+          <h3>お知らせのしくみ</h3>
+          <p class="hint">このアプリは通知を送りません。<br>通知は、カレンダーに追加した予定から出ます。</p>
+          <p class="hint">登録したら、そのつど「カレンダーに追加」をしてください。</p>
+          <p class="hint">ここで期限を消しても、カレンダーの予定は残ります。<br>カレンダーのアプリで消してください。</p>
+        </div>
+        <div class="card" data-only="line" hidden>
+          <div class="switch-row">
+            <label for="notify-toggle" class="switch-label">
+              <span class="switch-title">LINE で通知を受け取る</span>
+              <span class="hint">期限の前に、1日1通にまとめてお知らせします。</span>
+            </label>
+            <input type="checkbox" id="notify-toggle" class="switch" role="switch">
+          </div>
+        </div>
+        <div class="card" id="a2hs-card" aria-labelledby="a2hs-title" tabindex="-1">
+          <h3 id="a2hs-title">ホーム画面に追加</h3>
+          <p id="a2hs-desc" class="hint">追加したアイコンから、ワンタップでこの画面を開けます。</p>
+          <button type="button" id="a2hs-btn" class="btn btn-primary btn-block" hidden>ホーム画面に追加</button>
+          <div id="a2hs-help" class="a2hs-help" hidden></div>
+          <button type="button" id="a2hs-open-browser" class="btn btn-secondary btn-block" hidden>ブラウザで開く</button>
+        </div>
+        <div class="card" id="backup-card" data-only="calendar" aria-labelledby="backup-title">
+          <h3 id="backup-title">データのバックアップ</h3>
+          <p class="hint">登録した内容は、この端末のブラウザの中にだけ保存されています。<strong>ブラウザのデータ（履歴・Cookie・サイトデータ）を消したり、スマホを買い替えたりすると、登録は消えます。</strong>ときどき書き出して、ファイルを保管しておいてください。</p>
+          <p class="hint">Safari では、しばらく開かないとデータが消えることがあります（カレンダーに入れた予定と通知は残ります）。</p>
+          <button type="button" id="backup-export" class="btn btn-secondary btn-block">データを書き出す</button>
+          <input type="file" id="backup-file" class="sr-only" accept="application/json,.json">
+          <label for="backup-file" class="btn btn-secondary btn-block file-label">データを読み込む</label>
+          <button type="button" id="backup-text" class="btn btn-ghost btn-small">ファイルを使えないとき（コピー・貼り付け）</button>
+          <p class="hint">読み込むと、いまの登録は読み込んだ内容に置き換わります（その前に確認します）。</p>
+        </div>
+        <div class="card danger-zone">
+          <h3>データの削除</h3>
+          <p data-only="line" hidden>登録した期限と、あなたの LINE userId をすべて削除します。元に戻せません。</p>
+          <p data-only="calendar">この端末に保存した期限のデータをすべて削除します。元に戻せません。カレンダーに追加した予定は消えないので、カレンダーのアプリから消してください。</p>
+          <button type="button" id="delete-all" class="btn btn-danger btn-block">すべてのデータを削除</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="app-footer">
+    <p class="links-inline">
+      <a href="terms.html">利用規約</a>
+      <a href="privacy.html">プライバシーポリシー</a>
+    </p>
+  </footer>
+
+  <dialog id="cal-offer-dialog" class="ics-dialog cal-offer" aria-labelledby="cal-offer-title" aria-describedby="cal-offer-desc">
+    <h2 id="cal-offer-title">カレンダーに追加しますか？</h2>
+    <p id="cal-offer-desc">期限を、通知付きの予定として入れます。</p>
+    <ul id="cal-offer-list" class="next-step-list"></ul>
+    <p class="hint">カレンダーが開いたら「追加」を押してください。</p>
+    <div class="card-actions cal-offer-actions">
+      <button type="button" id="cal-offer-add" class="btn btn-primary btn-block">カレンダーに追加する</button>
+      <button type="button" id="cal-offer-later" class="btn btn-ghost btn-block">あとで</button>
+    </div>
+  </dialog>
+
+  <dialog id="ics-dialog" class="ics-dialog" aria-labelledby="ics-dialog-title">
+    <h2 id="ics-dialog-title">カレンダーに追加</h2>
+    <section id="ics-confirm" class="cal-confirm card" hidden></section>
+    <div id="ics-file-block" data-only="calendar">
+      <h3>まとめて追加</h3>
+      <p id="ics-file-note" class="hint">ボタンを押して、カレンダーで「追加」を押します。</p>
+      <p class="hint">予定を開いて、通知が付いているか確かめてください。</p>
+      <button type="button" id="ics-retry" class="btn btn-primary btn-block">まとめて追加</button>
+      <details class="more">
+        <summary>くわしく</summary>
+        <p class="hint">通知がなければ、予定に自分で付けてください。</p>
+        <p class="hint">Android は、カレンダーのアプリによって開けなかったり、通知が入らなかったりします。</p>
+      </details>
+    </div>
+    <div id="ics-gcal-block">
+      <h3>Google カレンダーに1件ずつ追加</h3>
+      <p class="hint">日付を押すと、Google カレンダーが開きます。</p>
+      <p class="notice notice-warn" data-only="calendar"><strong>この方法では、このアプリの通知は付きません。</strong><br>追加したら、予定に通知を自分で付けてください。</p>
+      <ul id="ics-gcal" class="gcal-list"></ul>
+    </div>
+    <details class="more">
+      <summary>うまくいかないとき</summary>
+      <p class="hint">予定の中身をコピーして、カレンダー用のファイルに保存できます。</p>
+      <button type="button" id="ics-copy" class="btn btn-secondary btn-small">コピー</button>
+    </details>
+    <!-- コピー用の中身。利用者には見せない（コピーの予備の方法 ta.select() のため、display:none にはしない） -->
+    <textarea id="ics-text" class="sr-only" aria-hidden="true" tabindex="-1" readonly rows="8"></textarea>
+    <p id="ics-copy-status" class="hint" role="status" aria-live="polite"></p>
+    <div class="card-actions">
+      <button type="button" id="ics-close" class="btn btn-secondary">閉じる</button>
+    </div>
+  </dialog>
+
+  <dialog id="backup-dialog" class="ics-dialog" aria-labelledby="backup-dialog-title">
+    <h2 id="backup-dialog-title">コピー・貼り付けで書き出す／読み込む</h2>
+    <p class="hint">書き出すとき：「コピー」を押して、メモアプリなどに貼り付けて保管してください。読み込むとき：保管しておいた内容を下の欄に貼り付けて「読み込む」を押してください。</p>
+    <label for="backup-textarea" class="sr-only">バックアップの内容</label>
+    <textarea id="backup-textarea" rows="8" spellcheck="false" autocomplete="off"></textarea>
+    <p id="backup-status" class="hint" role="status" aria-live="polite"></p>
+    <div class="card-actions">
+      <button type="button" id="backup-copy" class="btn btn-secondary">コピー</button>
+      <button type="button" id="backup-paste-import" class="btn btn-primary">読み込む</button>
+      <button type="button" id="backup-close" class="btn btn-ghost">閉じる</button>
+    </div>
+  </dialog>
+
+  <script src="config.js"></script>
+  <script src="calc.js"></script>
+  <script src="ics.js"></script>
+  <script src="backup.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

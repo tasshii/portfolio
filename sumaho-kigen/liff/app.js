@@ -18,6 +18,8 @@
   var CAL_ADDED_KEY = 'sumahoKigen.calendarAdded.v1';
   // カレンダーに残っている古い予定（期限を変更・削除したもの）[{date, label}]。利用者が「消しました」を押すまで案内する
   var CAL_STALE_KEY = 'sumahoKigen.calendarStale.v1';
+  // かんたん登録で「日」がわからず、月の1日として登録した契約（この端末の表示用の印。{contract_id: 登録した日付}）
+  var DAY_UNKNOWN_KEY = 'sumahoKigen.dayUnknown.v1';
   var STORAGE_ERROR_TEXT = 'この端末に保存できませんでした。ブラウザの設定（プライベートブラウズなど）やスマホのあき容量を確認してください。';
   // 規約・ポリシーを改定したら更新する。保存済みの値と違えば同意を取り直す。
   var CONSENT_VERSION = '2026-12-16';
@@ -105,6 +107,16 @@
     var ps = programs();
     for (var i = 0; i < ps.length; i++) if (ps[i].code === code) return ps[i];
     return null;
+  }
+  // 会社の一覧（plans.json の carriers の順。なければプログラムから作る）
+  function carrierList() {
+    var list = (plans && Array.isArray(plans.carriers) && plans.carriers.length) ? plans.carriers.slice() : [];
+    if (!list.length) {
+      programs().forEach(function (p) {
+        if (!list.some(function (c) { return c.code === p.carrier; })) list.push({ code: p.carrier, name: p.carrier_name });
+      });
+    }
+    return list;
   }
   function findVersionByName(program, name) {
     var vs = (program && program.versions) || [];
@@ -594,6 +606,7 @@
       setupA2hs();
       setupCalendarSteps();
       setupCalOffer();
+      setupWizard();
       if (calendarMode) setupBackup();
       if (calendarMode) requestPersistentStorage();
       $('ics-all').addEventListener('click', function () {
@@ -632,6 +645,7 @@
       state.contracts = res.data.contracts || [];
       state.reminders = res.data.reminders || [];
       if (calendarMode) CalAdded.prune(state.reminders);
+      DayUnknown.prune(state.contracts);
       renderList();
       $('notify-toggle').checked = state.notifyEnabled;
     });
@@ -733,6 +747,7 @@
       var pv = versionOfContract(c);
       var remain = remainText(r.due_date, today, r.type);
       var badges = el('div', { className: 'badges' },
+        pv.program ? el('span', { className: 'badge badge-carrier' }, pv.program.carrier_name) : null,
         el('span', { className: 'badge badge-type' }, TYPE_TEXT[r.type] || 'その他'));
       if (pv.version && pv.version.verified === false) {
         badges.appendChild(el('span', { className: 'badge badge-warn', title: 'この条件はまだ公式情報で確認できていません' }, '要確認'));
@@ -749,7 +764,7 @@
 
       var labelId = 'rem-' + r.reminder_id;
       if (remain.past) badges.insertBefore(el('span', { className: 'badge badge-expired' }, '期限切れ'), badges.firstChild);
-      var li = el('li', { className: 'reminder-card ' + urgencyClass(remain), 'aria-labelledby': labelId },
+      var li = el('li', { className: 'reminder-card ' + urgencyClass(remain), 'data-carrier': pv.program ? pv.program.carrier : null, 'aria-labelledby': labelId },
         badges,
         el('p', { className: 'reminder-label', id: labelId }, r.label),
         el('p', { className: 'reminder-date' },
@@ -776,7 +791,7 @@
     state.contracts.forEach(function (c) {
       var program = findProgram(c.program_code);
       var name = program ? program.carrier_name + '・' + program.name : c.program_code;
-      var card = el('li', { className: 'contract-card', 'data-contract-id': c.contract_id },
+      var card = el('li', { className: 'contract-card', 'data-contract-id': c.contract_id, 'data-carrier': program ? program.carrier : null },
         el('div', { className: 'contract-main' },
           el('div', {},
             el('p', { className: 'contract-name' }, name),
@@ -860,6 +875,9 @@
       if (Calc.isYmd(pd)) parts.push('購入日 ' + jpDate(pd));
     } else if (Calc.isYm(pd)) {
       parts.push('加入年月 ' + Calc.formatJpYm(pd));
+    } else if (Calc.isYmd(pd) && DayUnknown.has(c)) {
+      // かんたん登録で日がわからなかった：1日は仮の日。期限は月で決まるので同じ
+      parts.push('購入日 ' + Calc.formatJpYm(pd.slice(0, 7)) + '（日はわからないので1日として登録）');
     } else if (Calc.isYmd(pd)) {
       parts.push('購入日 ' + jpDate(pd));
     }
@@ -1060,6 +1078,30 @@
       return saveJson(CAL_STALE_KEY, a);
     },
     clear: function () { try { localStorage.removeItem(CAL_STALE_KEY); } catch (e) { /* 何もしない */ } }
+  };
+
+  // 「日はわからないので1日として登録した」印。表示のためだけで、期限の計算には使わない（期限は月で決まる）
+  var DayUnknown = {
+    load: function () { return loadJsonObject(DAY_UNKNOWN_KEY); },
+    mark: function (c) {
+      var o = DayUnknown.load();
+      o[c.contract_id] = c.purchase_date;
+      return saveJson(DAY_UNKNOWN_KEY, o);
+    },
+    // 印を付けたときと同じ日付のままの契約だけ「日は仮」とする
+    has: function (c) {
+      var o = DayUnknown.load();
+      return hasOwn(o, c.contract_id) && o[c.contract_id] === c.purchase_date;
+    },
+    prune: function (contracts) {
+      var o = DayUnknown.load();
+      var ids = Object.create(null);
+      contracts.forEach(function (c) { ids[c.contract_id] = true; });
+      var changed = false;
+      Object.keys(o).forEach(function (k) { if (!ids[k]) { delete o[k]; changed = true; } });
+      if (changed) saveJson(DAY_UNKNOWN_KEY, o);
+    },
+    clear: function () { try { localStorage.removeItem(DAY_UNKNOWN_KEY); } catch (e) { /* 何もしない */ } }
   };
 
   var CalAdded = {
@@ -1431,15 +1473,6 @@
     var selectedVersion = null; // 版が2つ当てはまる月に、利用者が選んだ版
     var lastPreviewKey = null;
 
-    function carrierList() {
-      var list = (plans && Array.isArray(plans.carriers) && plans.carriers.length) ? plans.carriers.slice() : [];
-      if (!list.length) {
-        programs().forEach(function (p) {
-          if (!list.some(function (c) { return c.code === p.carrier; })) list.push({ code: p.carrier, name: p.carrier_name });
-        });
-      }
-      return list;
-    }
     function selectedCarrier() {
       var r = document.querySelector('input[name="p-carrier"]:checked');
       return r ? r.value : '';
@@ -1736,6 +1769,34 @@
       toast('契約画面で確認した日付を入力してください');
     }
 
+    // かんたん登録から「くわしく入力する」で来たとき：選んだ会社・プログラム・日付を入れた状態で追加タブを開く
+    // o.manual：計算しないで、確認した日付を手入力する（自由に入力）へ
+    detailedAdd = function (o) {
+      o = o || {};
+      selectTab('add');
+      var program = o.programCode ? findProgram(o.programCode) : null;
+      if (o.manual) { switchToManual(program, o.carrier || ''); return; }
+      document.querySelector('input[name="kind"][value="program"]').checked = true;
+      showKind('program');
+      resetProgramForm();
+      var radioOf = function (name, value) {
+        return [].filter.call(document.querySelectorAll('input[name="' + name + '"]'), function (i) { return i.value === value; })[0] || null;
+      };
+      var cr = o.carrier ? radioOf('p-carrier', o.carrier) : null;
+      if (!cr) { $('tab-add').focus(); return; }
+      cr.checked = true;
+      cr.dispatchEvent(new Event('change', { bubbles: true }));
+      var pr = program ? radioOf('p-program', program.code) : null;
+      if (!pr) { cr.focus(); return; }
+      pr.checked = true;
+      pr.dispatchEvent(new Event('change', { bubbles: true }));
+      var b = inputBase(program);
+      var target = b === 'join_ym' ? ymInput : b === 'confirmed_dates' ? startInput : dateInput;
+      var v = b === 'join_ym' ? o.joinYm : b === 'confirmed_dates' ? o.startDate : o.purchaseDate;
+      if (v) { target.value = v; updatePreview(); }
+      target.focus();
+    };
+
     function resetProgramForm() {
       $('form-program').reset();
       fillPrograms();
@@ -1845,6 +1906,8 @@
     });
   }
 
+  var detailedAdd = null; // setupAddForms が入れる（かんたん登録の「くわしく入力する」）
+
   function reminderIdsOf(data) {
     return data && data.reminder ? [data.reminder.reminder_id] : [];
   }
@@ -1856,6 +1919,629 @@
       if (calendarMode) showNextStep(ids || [], { popup: true });
       else maybeShowA2hsHint();
     });
+  }
+
+  /* ------------------------------------------------------------------
+   * かんたん登録（#wizard）
+   * 会社 → （プログラムが2つ以上の会社だけ）プログラム → 日付 → この時期にお知らせします → カレンダーに追加しますか → 登録できました
+   * 計算は calc.js、保存は api('addContract')。「追加」タブの端末プログラムのフォームと同じ結果になるようにする。
+   * 版を選ぶ必要がある・計算しないプログラム・日付がわからないときは、「くわしく入力する」（追加タブ）へ案内する。
+   * ------------------------------------------------------------------ */
+  var WIZ_UNKNOWN = '__unknown__';
+  var wz = null;
+  function wizReset() {
+    wz = {
+      step: 'carrier', carrier: '', program: '', year: 0, month: 0, day: 0, dateUnknown: false, version: '',
+      resolved: null, escape: null, saved: null, calAnswer: ''
+    };
+  }
+  function wizPad(n) { return (n < 10 ? '0' : '') + n; }
+  function wizYm() { return wz.year && wz.month ? wz.year + '-' + wizPad(wz.month) : ''; }
+  function wizCarrierName(code) {
+    return (carrierList().filter(function (c) { return c.code === code; })[0] || {}).name || '';
+  }
+  function wizCarrierPrograms(carrier) {
+    return programs().filter(function (p) { return p.carrier === carrier; });
+  }
+  // 「わからない」を選んだとき、買った日からプログラムを探せる会社か（全部が購入日で計算し、期間がはっきりしている）
+  function wizCanSearch(carrier) {
+    var ps = wizCarrierPrograms(carrier);
+    return ps.length > 1 && ps.every(function (p) {
+      var vs = p.versions || [];
+      return !Calc.isManualOnly(p) && Calc.programInputBase(p) === 'purchase_date' && vs.length > 0 &&
+        vs.every(function (v) { return v && v.effective_from && !v.effective_period_unverified; });
+    });
+  }
+  // 日付から期限を作る候補のプログラム（選んだときはそれだけ。「わからない」で探せる会社は全部）
+  function wizPrograms() {
+    if (wz.program && wz.program !== WIZ_UNKNOWN) {
+      var p = findProgram(wz.program);
+      return p && !Calc.isManualOnly(p) ? [p] : [];
+    }
+    if (wz.program === WIZ_UNKNOWN && wizCanSearch(wz.carrier)) return wizCarrierPrograms(wz.carrier);
+    return [];
+  }
+  function wizBase() {
+    var ps = wizPrograms();
+    return ps.length ? Calc.programInputBase(ps[0]) : 'purchase_date';
+  }
+  // 楽天モバイルは「製品を受け取った月」を1か月目として数える（plans.json の user_note）。かんたん登録でも「受け取った」と聞く
+  function wizBoughtWord(carrier) { return carrier === 'rakuten' ? '受け取った' : '買った'; }
+  function wizNeedsProgramStep() {
+    var ps = wizCarrierPrograms(wz.carrier);
+    return ps.length > 1 || (ps.length === 1 && Calc.isManualOnly(ps[0]));
+  }
+  // いまの選び方で通る画面の順番（進み具合「1/5」に使う。「登録できました」は数えない）
+  function wizPath() {
+    var path = ['carrier'];
+    if (!wz.carrier || wizNeedsProgramStep()) path.push('program');
+    path.push('date', 'preview');
+    if (calendarMode) path.push('calendar');
+    path.push('done');
+    return path;
+  }
+  function wizNote(node, text) {
+    node.textContent = text || '';
+    node.hidden = !text;
+  }
+  // 主ボタン：かんたん登録で扱えないときは「くわしく入力する」に変わる（1画面に主ボタンは1つ）
+  function wizSetPrimary(btn, enabled) {
+    if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+    btn.textContent = wz.escape ? 'くわしく入力する' : btn.dataset.label;
+    btn.disabled = !wz.escape && !enabled;
+  }
+  function wizPress(box, attr, value) {
+    box.querySelectorAll('.wizard-choice').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute(attr) === String(value) ? 'true' : 'false');
+    });
+  }
+
+  function wizUpdateBar() {
+    var step = wz.step;
+    var path = wizPath();
+    var count = path.length - 1;
+    var i = path.indexOf(step);
+    var showProgress = step !== 'done' && i >= 0;
+    $('wizard-progress').hidden = !showProgress;
+    if (showProgress) {
+      $('wizard-progress-text').textContent = (i + 1) + '/' + count;
+      $('wizard-progress-fill').style.width = Math.round((i + 1) / count * 100) + '%';
+    }
+    // 登録したあと（カレンダー・登録できました）は、もどらない（同じ期限を二重に登録しないように）
+    $('wizard-back').hidden = step === 'carrier' || step === 'calendar' || step === 'done';
+    var tag = $('wizard-carrier-tag');
+    tag.textContent = wizCarrierName(wz.carrier);
+    tag.hidden = !wz.carrier;
+  }
+  function wizShow(step) {
+    wz.step = step;
+    var dlg = $('wizard');
+    dlg.querySelectorAll('.wizard-step').forEach(function (sec) { sec.hidden = sec.dataset.step !== step; });
+    dlg.setAttribute('aria-labelledby', 'wizard-title-' + step);
+    wizUpdateBar();
+    dlg.scrollTop = 0;
+    var title = $('wizard-title-' + step);
+    if (title) title.focus();
+  }
+  function wizGo(step) {
+    if (step === 'carrier') wizRenderCarriers();
+    else if (step === 'program') wizRenderPrograms();
+    else if (step === 'date') wizRenderDate();
+    else if (step === 'preview') wizRenderPreview();
+    wizShow(step);
+  }
+
+  // --- 1. 会社 ---
+  function wizRenderCarriers() {
+    var box = $('wizard-carriers');
+    box.replaceChildren();
+    carrierList().forEach(function (c) {
+      box.appendChild(el('button', {
+        type: 'button', className: 'wizard-choice wizard-carrier', 'data-carrier': c.code,
+        'aria-pressed': c.code === wz.carrier ? 'true' : 'false',
+        onclick: function () { wizPickCarrier(c.code); }
+      }, c.name));
+    });
+    wz.escape = null;
+    wizSetPrimary($('wizard-carrier-next'), !!wz.carrier);
+  }
+  function wizPickCarrier(code) {
+    if (wz.carrier !== code) {
+      wz.carrier = code;
+      wz.program = '';
+      wizClearDate();
+      var only = wizCarrierPrograms(code);
+      if (only.length === 1 && !Calc.isManualOnly(only[0])) wz.program = only[0].code;
+    }
+    // 会社の色：ページ全体（背景・枠・ボタン）をその会社の色にする。閉じたら外す
+    document.documentElement.dataset.carrier = code;
+    wizPress($('wizard-carriers'), 'data-carrier', code);
+    wizSetPrimary($('wizard-carrier-next'), true);
+    wizUpdateBar();
+  }
+
+  // --- 2. プログラム（その会社にプログラムが2つ以上あるときだけ） ---
+  function wizProgramPeriod(p) {
+    if (Calc.isManualOnly(p)) return '期限はアプリで計算できません';
+    var b = Calc.programInputBase(p);
+    if (b === 'confirmed_dates') return '';
+    var vs = (p.versions || []).filter(function (v) { return v && v.effective_from; });
+    if (!vs.length) return '';
+    var word = b === 'join_ym' ? '入った' : '買った';
+    var from = vs.map(function (v) { return v.effective_from; }).sort()[0];
+    var to = vs.some(function (v) { return !v.effective_to; }) ? '' : vs.map(function (v) { return v.effective_to; }).sort().slice(-1)[0];
+    var fromOk = !vs.some(function (v) { return v.effective_period_unverified; });
+    if (fromOk && to) return Calc.formatJpYmd(from) + '〜' + Calc.formatJpYmd(to) + 'に' + word;
+    if (fromOk) return Calc.formatJpYmd(from) + '以降に' + word;
+    if (to) return Calc.formatJpYmd(to) + 'までに' + word;
+    return '';
+  }
+  function wizRenderPrograms() {
+    var box = $('wizard-programs');
+    box.replaceChildren();
+    var list = wizCarrierPrograms(wz.carrier).map(function (p) {
+      return { code: p.code, name: p.name, sub: wizProgramPeriod(p) };
+    });
+    list.push({ code: WIZ_UNKNOWN, name: 'わからない', sub: wizCanSearch(wz.carrier) ? '買った日から探します' : '' });
+    list.forEach(function (o) {
+      box.appendChild(el('button', {
+        type: 'button', className: 'wizard-choice' + (o.code === WIZ_UNKNOWN ? ' wizard-choice-unknown' : ''),
+        'data-code': o.code, 'aria-pressed': o.code === wz.program ? 'true' : 'false',
+        onclick: function () { wizPickProgram(o.code); }
+      }, el('span', { className: 'wizard-choice-main' }, o.name),
+      o.sub ? el('span', { className: 'wizard-choice-sub' }, o.sub) : null));
+    });
+    wizSyncProgram();
+  }
+  function wizPickProgram(code) {
+    if (wz.program !== code) { wz.program = code; wizClearDate(); }
+    wizPress($('wizard-programs'), 'data-code', code);
+    wizSyncProgram();
+  }
+  function wizSyncProgram() {
+    var code = wz.program;
+    var p = code && code !== WIZ_UNKNOWN ? findProgram(code) : null;
+    var msg = '';
+    wz.escape = null;
+    if (p && Calc.isManualOnly(p)) {
+      // 追加タブの「計算しない・わからないときの案内」と同じ：確認した日付の手入力へ
+      wz.escape = { manual: true, carrier: wz.carrier, programCode: p.code };
+      msg = 'このプログラムは、アプリで期限を計算できません。契約画面で確かめた日付を、「くわしく入力する」で入れてください。';
+    } else if (code === WIZ_UNKNOWN && !wizCanSearch(wz.carrier)) {
+      wz.escape = { manual: true, carrier: wz.carrier };
+      msg = '名前がわからないときは、契約画面で確かめた日付を「くわしく入力する」で入れられます。';
+    } else if (code === WIZ_UNKNOWN) {
+      msg = '次の画面で選んだ日から、当てはまるプログラムを探します。';
+    }
+    wizNote($('wizard-program-note'), msg);
+    wizSetPrimary($('wizard-program-next'), !!code);
+  }
+
+  // --- 3. 日付（join_ym＝入った月、purchase_date＝買った月（日はわかれば）、confirmed_dates＝受付開始日） ---
+  function wizClearDate() {
+    wz.year = 0; wz.month = 0; wz.day = 0; wz.dateUnknown = false; wz.version = ''; wz.resolved = null;
+  }
+  function wizRenderDate() {
+    var b = wizBase();
+    var ps = wizPrograms();
+    var carrier = ps.length ? ps[0].carrier : wz.carrier;
+    var today = Calc.todayTokyo();
+    var ty = Number(today.slice(0, 4));
+    var title, lead;
+    if (b === 'join_ym') {
+      title = 'プログラムに入った月はいつですか？';
+      lead = '買った日ではなく、契約画面' + (carrier === 'docomo' ? '（My docomo など）' : '') + 'にある「プログラムに入った月」です。';
+    } else if (b === 'confirmed_dates') {
+      title = '「特典の受付開始日」はいつですか？';
+      lead = (carrier === 'ymobile' ? 'My Y!mobile' : '契約画面') + 'の契約内容に出ている日です。';
+    } else if (carrier === 'rakuten') {
+      title = 'スマホを受け取った月はいつですか？';
+      lead = '買った月ではなく、スマホが届いた（受け取った）月です。「日」がわからなければ、「わからない」のままで大丈夫です。';
+    } else {
+      title = 'スマホを買った月はいつですか？';
+      lead = '「日」がわからなければ、「わからない」のままで大丈夫です。';
+    }
+    $('wizard-title-date').textContent = title;
+    $('wizard-date-lead').textContent = lead;
+    // 「日」の選択にも「わからない」があるので、こちらは何がわからないのかを書く
+    $('wizard-date-unknown').textContent = b === 'join_ym' ? '入った月がわからない'
+      : b === 'confirmed_dates' ? '受付開始日がわからない' : wizBoughtWord(carrier) + '月がわからない';
+
+    var years = [];
+    var y;
+    if (b === 'confirmed_dates') for (y = ty - 1; y <= ty + 3; y++) years.push(y);
+    else for (y = ty - 5; y <= ty; y++) years.push(y);
+    var ybox = $('wizard-years');
+    ybox.replaceChildren();
+    years.forEach(function (yy) {
+      ybox.appendChild(el('button', {
+        type: 'button', className: 'wizard-choice', 'data-value': String(yy), 'aria-pressed': 'false',
+        onclick: function () { wz.year = yy; wz.version = ''; wz.dateUnknown = false; wizSyncDate(); }
+      }, yy + '年'));
+    });
+    var mbox = $('wizard-months');
+    mbox.replaceChildren();
+    for (var m = 1; m <= 12; m++) {
+      (function (mm) {
+        mbox.appendChild(el('button', {
+          type: 'button', className: 'wizard-choice', 'data-value': String(mm), 'aria-pressed': 'false',
+          onclick: function () { wz.month = mm; wz.version = ''; wz.dateUnknown = false; wizSyncDate(); }
+        }, mm + '月'));
+      })(m);
+    }
+    $('wizard-day-field').hidden = b === 'join_ym';
+    $('wizard-versions').hidden = true;
+    $('wizard-versions').dataset.key = '';
+    wizSyncDate();
+  }
+  // 年・月・日のボタンと選択肢を、いまの選び方に合わせる（先の日付は選べない。受付開始日だけは先の日付でよい）
+  function wizSyncDate() {
+    var b = wizBase();
+    var today = Calc.todayTokyo();
+    var futureOk = b === 'confirmed_dates';
+    var mbox = $('wizard-months');
+    mbox.querySelectorAll('.wizard-choice').forEach(function (btn) {
+      var mm = Number(btn.getAttribute('data-value'));
+      var future = !futureOk && wz.year && (wz.year + '-' + wizPad(mm)) > today.slice(0, 7);
+      btn.disabled = !!future;
+      if (future && wz.month === mm) wz.month = 0;
+    });
+    wizPress($('wizard-years'), 'data-value', wz.year);
+    wizPress(mbox, 'data-value', wz.month);
+    // 日の選択肢（その月の日数まで）
+    var sel = $('wizard-day');
+    var ym = wizYm();
+    var n = ym ? Number(Calc.lastDayOfMonth(ym).slice(8)) : 31;
+    if (wz.day > n) wz.day = 0;
+    sel.replaceChildren(el('option', { value: '' }, futureOk ? '選んでください' : 'わからない'));
+    for (var d = 1; d <= n; d++) {
+      var future = !futureOk && ym && (ym + '-' + wizPad(d)) > today;
+      if (future && wz.day === d) wz.day = 0;
+      sel.appendChild(el('option', { value: String(d), disabled: !!future }, d + '日'));
+    }
+    sel.value = wz.day ? String(wz.day) : '';
+    var unknown = $('wizard-date-unknown');
+    unknown.setAttribute('aria-pressed', wz.dateUnknown ? 'true' : 'false');
+    wizEvaluate();
+  }
+  // 選んだ日付から、登録する内容を決める（追加タブのフォームと Local.handle('addContract') と同じ規則）
+  function wizResolve() {
+    var ps = wizPrograms();
+    var ym = wizYm();
+    if (!ps.length || !ym) return {};
+    var b = Calc.programInputBase(ps[0]);
+    var today = Calc.todayTokyo();
+    var ymd = wz.day ? ym + '-' + wizPad(wz.day) : '';
+    var single = ps.length === 1 ? ps[0].code : '';
+    function noVersion(what) {
+      return {
+        msg: what + 'の条件が、まだアプリに入っていません。契約画面で確かめた日付を、「くわしく入力する」で入れてください。',
+        escape: { manual: true, carrier: wz.carrier, programCode: single }
+      };
+    }
+    var p, base, vcode = null, rs, payload, summary, version, dayUnknown = false;
+    if (b === 'join_ym') {
+      p = ps[0];
+      if (ym > today.slice(0, 7)) return { msg: '先の月は選べません。' };
+      var cands = Calc.findVersionCandidates(p, ym);
+      if (!cands.length) return noVersion('この月に入ったとき');
+      if (cands.length > 1) {
+        // 月の途中で条件が切り替わる：推定で選ばず、入った日がどちらかを選んでもらう
+        var chosen = cands.filter(function (c) { return c.version === wz.version; })[0];
+        if (!chosen) return { versions: cands, ym: ym };
+        vcode = chosen.version;
+      }
+      base = ym;
+      rs = Calc.buildProgramReminders(p, base, vcode);
+      payload = { carrier: p.carrier, programCode: p.code, joinYm: base };
+      if (vcode) payload.version = vcode;
+      version = Calc.pickVersion(p, base, vcode);
+      summary = Calc.formatJpYm(base) + 'に入った';
+    } else if (b === 'confirmed_dates') {
+      p = ps[0];
+      if (!ymd) return { msg: '「日」も選んでください。' };
+      if (!Calc.isYmd(ymd)) return {};
+      var cc = Calc.findVersionCandidates(p, ymd);
+      if (!cc.length) return noVersion('この日');
+      if (cc.length > 1) {
+        return { msg: 'この日は、条件が2つ考えられます。「くわしく入力する」で選んでください。', escape: { carrier: p.carrier, programCode: p.code, startDate: ymd } };
+      }
+      version = cc[0];
+      rs = Calc.buildConfirmedReminders(p, { startDate: ymd, applyDate: '' }, version.version);
+      payload = { carrier: p.carrier, programCode: p.code, startDate: ymd };
+      summary = '受付開始日 ' + Calc.formatJpYmd(ymd);
+    } else if (ymd) {
+      if (!Calc.isYmd(ymd)) return {};
+      if (ymd > today) return { msg: '先の日は選べません。' };
+      var hits = ps.map(function (q) { return { p: q, c: Calc.findVersionCandidates(q, ymd) }; }).filter(function (h) { return h.c.length; });
+      if (!hits.length) return noVersion('この日に買ったとき');
+      if (hits.length > 1) return { msg: 'この日に買った場合、プログラムが' + hits.length + 'つ考えられます。「もどる」で、契約書などにある名前を選んでください。' };
+      if (hits[0].c.length > 1) {
+        return { msg: 'この日は、条件が2つ考えられます。「くわしく入力する」で選んでください。', escape: { carrier: hits[0].p.carrier, programCode: hits[0].p.code, purchaseDate: ymd } };
+      }
+      p = hits[0].p;
+      base = ymd;
+      summary = Calc.formatJpYmd(ymd) + 'に' + wizBoughtWord(p.carrier);
+    } else {
+      // 日がわからない：その月がまるごと1つの条件に入るときだけ、月の1日として計算する（期限は月で決まるので同じになる）
+      if (ym > today.slice(0, 7)) return { msg: '先の月は選べません。' };
+      var mhits = [];
+      ps.forEach(function (q) { Calc.findVersionCandidates(q, ym).forEach(function (v) { mhits.push({ p: q, v: v }); }); });
+      if (!mhits.length) return noVersion('この月に買ったとき');
+      var first = Calc.firstDayOfMonth(ym);
+      var h = mhits[0];
+      if (mhits.length > 1 || h.v.effective_from > first || (h.v.effective_to && h.v.effective_to < Calc.lastDayOfMonth(ym))) {
+        return { msg: 'この月は、途中で条件が変わります。買った「日」も選んでください。' };
+      }
+      p = h.p;
+      base = first;
+      dayUnknown = true;
+      summary = Calc.formatJpYm(ym) + 'に' + wizBoughtWord(p.carrier) + '（日は1日として登録します。期限は同じです）';
+    }
+    if (b === 'purchase_date') {
+      rs = Calc.buildProgramReminders(p, base, null);
+      payload = { carrier: p.carrier, programCode: p.code, purchaseDate: base };
+      version = Calc.pickVersion(p, base, null);
+    }
+    if (!rs.length) return { msg: 'このプログラムには、登録できる期限がありません。' };
+    return { ok: true, program: p, version: version, payload: payload, reminders: rs, summary: summary, found: wz.program === WIZ_UNKNOWN, dayUnknown: dayUnknown };
+  }
+  function wizEvaluate() {
+    var b = wizBase();
+    var r;
+    if (wz.dateUnknown) {
+      var single = wizPrograms().length === 1 ? wizPrograms()[0].code : '';
+      r = { escape: { manual: true, carrier: wz.carrier, programCode: single } };
+      if (b === 'join_ym') r.msg = '入った月がわからないまま計算すると、日付がずれることがあります。契約画面で確かめた日付を、「くわしく入力する」で入れてください。';
+      else if (b === 'confirmed_dates') r.msg = '受付開始日は、契約内容の画面で確かめられます。確かめた日付は「くわしく入力する」で入れられます。';
+      else if (wz.carrier === 'rakuten') r.msg = '受け取った月がわからないと、期限を計算できません。注文のメールなどで確かめてください。確かめた日付は「くわしく入力する」でも入れられます。';
+      else r.msg = '買った月がわからないと、期限を計算できません。契約書や、買ったときのメールで確かめてください。確かめた日付は「くわしく入力する」でも入れられます。';
+    } else {
+      r = wizResolve();
+    }
+    var vbox = $('wizard-versions');
+    if (r.versions) {
+      if (vbox.dataset.key !== r.ym) {
+        vbox.dataset.key = r.ym;
+        vbox.querySelectorAll('.wizard-choice').forEach(function (n) { n.remove(); });
+        r.versions.slice().reverse().forEach(function (c) {
+          var t;
+          if (c.effective_to && c.effective_to.slice(0, 7) === r.ym) t = Calc.formatJpYmd(c.effective_to) + 'までに入った';
+          else if (c.effective_from.slice(0, 7) === r.ym) t = Calc.formatJpYmd(c.effective_from) + '以降に入った';
+          else t = '条件の版 ' + c.version;
+          vbox.appendChild(el('button', {
+            type: 'button', className: 'wizard-choice', 'data-version': c.version, 'aria-pressed': 'false',
+            onclick: function () { wz.version = c.version; wizEvaluate(); }
+          }, t));
+        });
+      }
+      vbox.hidden = false;
+      wizPress(vbox, 'data-version', wz.version);
+    } else if (!(wz.version && vbox.dataset.key === wizYm())) {
+      vbox.hidden = true;
+    } else {
+      wizPress(vbox, 'data-version', wz.version);
+    }
+    wizNote($('wizard-date-note'), r.msg || '');
+    wz.escape = r.escape || null;
+    wz.resolved = r.ok ? r : null;
+    wizSetPrimary($('wizard-date-next'), !!r.ok);
+  }
+
+  // --- 4. この時期にお知らせします ---
+  function wizAlarmText(r) {
+    if (calendarMode) return alarmDescription(r);
+    var days = (r.notify_offsets || []).slice().sort(function (a, b) { return b - a; });
+    return 'お知らせ：' + days.map(function (n) { return n === 0 ? '当日' : n + '日前'; }).join('・');
+  }
+  function wizRenderPreview() {
+    var r = wz.resolved;
+    if (!r) return;
+    var today = Calc.todayTokyo();
+    var p = r.program;
+    $('wizard-preview-lead').textContent = calendarMode
+      ? '次の画面でカレンダーに入れると、その予定の通知でお知らせが届きます。'
+      : (state.notifyEnabled ? '期限が近づくと、LINE でお知らせします。' : '設定で「LINE で通知を受け取る」をオンにすると、お知らせが届きます。');
+    var sum = $('wizard-summary');
+    sum.replaceChildren(el('strong', {}, p.carrier_name + '・' + p.name), el('br'), r.summary);
+    if (r.found) sum.appendChild(el('span', { className: 'wizard-found' }, '（買った日から、このプログラムだと考えられます。違うときは「もどる」で選び直してください）'));
+    var ul = $('wizard-dates');
+    ul.replaceChildren();
+    var prefix = (p.label_name || p.name) + '：';
+    r.reminders.slice().sort(function (a, b) { return a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0; }).forEach(function (x) {
+      var text = x.label.indexOf(prefix) === 0 ? x.label.slice(prefix.length) : x.label;
+      var past = x.due_date < today;
+      ul.appendChild(el('li', { 'data-type': x.type },
+        el('span', { className: 'wizard-date' }, jpDate(x.due_date)),
+        el('span', { className: 'wizard-date-note' }, text),
+        past
+          ? el('span', { className: 'wizard-date-past' }, x.type === 'return_start' ? 'もう、この時期に入っています' : 'この日は、もう過ぎています')
+          : el('span', { className: 'wizard-date-alarm' }, wizAlarmText(x))));
+    });
+    var un = $('wizard-user-note');
+    if (un) wizNote(un, r.version && r.version.user_note ? r.version.user_note : '');
+    var src = $('wizard-source');
+    src.replaceChildren();
+    var url = r.version && r.version.source_url && safeHttpUrl(r.version.source_url);
+    if (r.version && r.version.verified === false) {
+      src.appendChild(el('span', { className: 'badge badge-warn', title: 'この条件はまだ公式情報で確認できていません' }, '要確認'));
+      src.appendChild(document.createTextNode(' '));
+    }
+    if (url) src.appendChild(el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, '公式サイトで条件を見る'));
+    src.hidden = !src.childNodes.length;
+    wizNote($('wizard-save-note'), '');
+    wz.escape = null;
+    var save = $('wizard-save');
+    wizSetPrimary(save, true);
+  }
+  // 保存のエラー：かんたん登録の言葉で伝え、扱えないものは「くわしく入力する」へ
+  var WIZ_SAVE_ERROR = {
+    NO_VERSION: 'この日付に当てはまる条件が、まだアプリに入っていません。「くわしく入力する」で日付を入れてください。',
+    NEED_VERSION: 'この月は、途中で条件が変わっています。「くわしく入力する」で選んでください。',
+    NEED_JOIN_YM: '入った月が必要です。「くわしく入力する」で入れてください。',
+    MANUAL_ONLY: 'このプログラムは、アプリで期限を計算できません。「くわしく入力する」で日付を入れてください。',
+    NEED_CONFIRMED_DATE: '受付開始日が必要です。「くわしく入力する」で入れてください。'
+  };
+  function wizSave() {
+    var r = wz.resolved;
+    if (!r || !r.payload) return;
+    var save = $('wizard-save');
+    var note = $('wizard-save-note');
+    save.disabled = true;
+    api('addContract', r.payload).then(function (res) {
+      save.disabled = false;
+      if (!res) { wizNote(note, '少し待ってから、もう一度押してください。'); return; }
+      if (res.error) {
+        if (res.error === 'NOT_FRIEND' || res.error === 'INVALID_TOKEN') { closeWizard(); return; }
+        if (WIZ_SAVE_ERROR[res.error]) {
+          wz.escape = { manual: res.error === 'NO_VERSION' || res.error === 'MANUAL_ONLY', carrier: r.payload.carrier, programCode: r.payload.programCode,
+            joinYm: r.payload.joinYm, purchaseDate: r.payload.purchaseDate, startDate: r.payload.startDate };
+          wizSetPrimary(save, true);
+          wizNote(note, WIZ_SAVE_ERROR[res.error]);
+        } else {
+          wizNote(note, ERROR_TEXT[res.error] || (res.error === 'STORAGE' ? STORAGE_ERROR_TEXT : 'エラーが発生しました。もう一度お試しください。'));
+        }
+        return;
+      }
+      if (!res.data) return;
+      var ids = (res.data.reminders || []).map(function (x) { return x.reminder_id; });
+      if (r.dayUnknown && !res.data.merged && res.data.contract) DayUnknown.mark(res.data.contract);
+      wz.saved = { ids: ids, merged: !!res.data.merged, upcoming: [] };
+      refresh().then(function () {
+        var today = Calc.todayTokyo();
+        var upcoming = ids.filter(function (id) {
+          return state.reminders.some(function (x) { return x.reminder_id === id && x.due_date >= today; });
+        });
+        wz.saved.upcoming = upcoming;
+        if (wz.saved.merged) wizDone('merged');
+        else if (!calendarMode) wizDone('line');
+        else if (!upcoming.length) wizDone('past');
+        else {
+          $('wizard-cal-count').textContent = '期限' + upcoming.length + '件を、通知付きの予定として入れます。';
+          wizShow('calendar');
+        }
+      });
+    });
+  }
+
+  // --- 5. カレンダーに追加しますか → 登録できました ---
+  function wizDone(kind) {
+    var title = '登録できました';
+    var text;
+    if (kind === 'added') text = 'カレンダーの画面で「追加」を押してください。そのあと一覧の「カレンダーに入りましたか？」に答えてください。';
+    else if (kind === 'later') text = 'カレンダーには、あとで一覧の「カレンダーに追加」から入れられます。入れるまで、通知は届きません。';
+    else if (kind === 'line') text = state.notifyEnabled ? '期限が近づくと、LINE でお知らせします。' : '設定で「LINE で通知を受け取る」をオンにすると、お知らせが届きます。';
+    else if (kind === 'past') text = 'どの期限も、もう過ぎています。カレンダーには入れません。';
+    else { title = 'もう登録してあります'; text = 'この内容は、前に登録してあります。一覧で確かめてください。'; }
+    $('wizard-title-done').textContent = title;
+    $('wizard-done-text').textContent = text;
+    wizShow('done');
+  }
+
+  function openWizard() {
+    if (!plans || !programs().length) {
+      toast('プログラムの情報を読み込めませんでした。「追加」の「自由に入力」から登録できます。', true);
+      selectTab('add');
+      return;
+    }
+    wizReset();
+    document.documentElement.removeAttribute('data-carrier');
+    var dlg = $('wizard');
+    wizRenderCarriers();
+    if (typeof dlg.showModal === 'function') { if (!dlg.open) dlg.showModal(); } else dlg.setAttribute('open', '');
+    wizShow('carrier');
+  }
+  function closeWizard() {
+    var dlg = $('wizard');
+    if (typeof dlg.close === 'function') { if (dlg.open) dlg.close(); } // あと片付けは close のとき（wizOnClose）
+    else if (dlg.hasAttribute('open')) { dlg.removeAttribute('open'); wizOnClose(); }
+  }
+  // 閉じたとき：会社の色を外す。登録したあとなら一覧を出す
+  function wizOnClose() {
+    document.documentElement.removeAttribute('data-carrier');
+    if (!wz || !wz.saved) return;
+    var answer = wz.calAnswer;
+    var merged = wz.saved.merged;
+    var upcoming = wz.saved.upcoming.length;
+    wz.saved = null;
+    selectTab('list');
+    renderList();
+    if (calendarMode && answer === 'add') {
+      var panel = !$('cal-confirm').hidden ? $('cal-confirm') : $('next-step');
+      if (!panel.hidden) {
+        panel.focus();
+        if (panel.scrollIntoView) panel.scrollIntoView({ block: 'start' });
+      }
+      return;
+    }
+    if (calendarMode && upcoming && !merged) toast('あとで一覧から追加できます');
+    maybeShowA2hsHint();
+  }
+  // 「くわしく入力する」：かんたん登録を閉じて、追加タブ（今までのフォーム）を開く
+  function wizDetailed(o) {
+    closeWizard();
+    if (detailedAdd) detailedAdd(o);
+    else selectTab('add');
+  }
+
+  function setupWizard() {
+    var dlg = $('wizard');
+    if (!dlg) return;
+    $('wizard-open').addEventListener('click', openWizard);
+    dlg.addEventListener('close', wizOnClose);
+    $('wizard-close').addEventListener('click', closeWizard);
+    $('wizard-back').addEventListener('click', function () {
+      var path = wizPath();
+      var i = path.indexOf(wz.step);
+      if (i > 0) wizGo(path[i - 1]);
+    });
+    $('wizard-other').addEventListener('click', function () {
+      closeWizard();
+      selectTab('add');
+      $('tab-add').focus();
+    });
+    $('wizard-carrier-next').addEventListener('click', function () {
+      if (!wz.carrier) return;
+      wizGo(wizNeedsProgramStep() ? 'program' : 'date');
+    });
+    $('wizard-program-next').addEventListener('click', function () {
+      if (wz.escape) { wizDetailed(wz.escape); return; }
+      if (wz.program) wizGo('date');
+    });
+    $('wizard-day').addEventListener('change', function () {
+      wz.day = Number(this.value) || 0;
+      if (wz.day) wz.dateUnknown = false;
+      wizSyncDate();
+    });
+    $('wizard-date-unknown').addEventListener('click', function () {
+      wz.dateUnknown = !wz.dateUnknown;
+      wizSyncDate();
+    });
+    $('wizard-date-next').addEventListener('click', function () {
+      if (wz.escape) { wizDetailed(wz.escape); return; }
+      if (wz.resolved) wizGo('preview');
+    });
+    $('wizard-save').addEventListener('click', function () {
+      if (wz.escape) { wizDetailed(wz.escape); return; }
+      wizSave();
+    });
+    // 「はい、追加する」：今の「カレンダーに追加する」と同じ（あと1ステップに残し、入ったかの確認は一覧で）。ポップアップは出さない
+    $('wizard-cal-add').addEventListener('click', function () {
+      wz.calAnswer = 'add';
+      showNextStep(wz.saved ? wz.saved.upcoming : []);
+      var items = nextStepReminders();
+      if (items.length) {
+        nextStepTapped = true;
+        downloadIcs(items, 'sumaho-kigen-' + items[0].due_date + '.ics');
+      }
+      renderList();
+      wizDone('added');
+    });
+    $('wizard-cal-later').addEventListener('click', function () {
+      wz.calAnswer = 'later';
+      wizDone('later');
+    });
+    $('wizard-finish').addEventListener('click', closeWizard);
   }
 
   /* ------------------------------------------------------------------
@@ -1965,6 +2651,7 @@
         localStorage.removeItem(CONSENT_KEY);
         localStorage.removeItem(A2HS_HINT_KEY);
         CalAdded.clear();
+        DayUnknown.clear();
         nextStepIds = [];
         pendingConfirm = [];
         $('a2hs-hint').hidden = true;

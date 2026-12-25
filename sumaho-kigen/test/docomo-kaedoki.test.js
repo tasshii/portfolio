@@ -117,8 +117,10 @@ test('郵送の到着期限は7日前と当日に通知する', () => {
 // （ソフトバンクは購入月＝1か月目で1か月早くなり、楽天は47か月目の項目が増え、au の郵送の書き方が変わった）。
 // 同日の公開前レビューで、au 無印の25カ月目を「回収の期限」の文に、ソフトバンク（旧）の開始に start_text を足した。
 // どの値が変わったかは test/official-2026-12-13.test.js で個別に確かめる。
-test('他社・他プログラムの計算結果は、公式確認（2026-12-13）後の値と同じ', () => {
-  const before = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'other-carriers-official-2026-12-13.json'), 'utf8'));
+// 2026-12-25：もう一度公式で確認し、au 無印の25カ月目を目安（return_milestone）に、ソフトバンクの13か月目の label に
+// 1年くりあげオプションを足した。日付はどれも変わっていない（test/official-2026-12-25.test.js）。比べる値は 12-25 版にした。
+test('他社・他プログラムの計算結果は、公式確認（2026-12-25）後の値と同じ', () => {
+  const before = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'other-carriers-official-2026-12-25.json'), 'utf8'));
   const keys = Object.keys(before);
   assert.ok(keys.length > 0);
   keys.forEach((k) => {

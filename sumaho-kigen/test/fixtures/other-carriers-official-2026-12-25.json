@@ -1,0 +1,445 @@
+{
+  "au_smatoku|2021-10-15": [
+    {
+      "type": "return_start",
+      "label": "スマホトクするプログラム：返却できるようになる時期",
+      "due_date": "2022-10-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_milestone",
+      "label": "スマホトクするプログラム：25か月目（2023年10月）＝最終回分が24回に分け直される前の目安（25カ月目より後に返却しても、残りの支払いは不要になります）",
+      "due_date": "2023-10-31",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "au_smatoku|2025-01-15": [
+    {
+      "type": "return_start",
+      "label": "スマホトクするプログラム：返却できるようになる時期",
+      "due_date": "2026-01-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_milestone",
+      "label": "スマホトクするプログラム：25か月目（2027年1月）＝最終回分が24回に分け直される前の目安（25カ月目より後に返却しても、残りの支払いは不要になります）",
+      "due_date": "2027-01-31",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "au_smatoku|2025-09-10": [
+    {
+      "type": "return_start",
+      "label": "スマホトクするプログラム：返却できるようになる時期",
+      "due_date": "2026-09-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_milestone",
+      "label": "スマホトクするプログラム：25か月目（2027年9月）＝最終回分が24回に分け直される前の目安（25カ月目より後に返却しても、残りの支払いは不要になります）",
+      "due_date": "2027-09-30",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "au_smatoku|2026-02-28": [],
+  "au_smatoku|2026-03-05": [],
+  "au_smatoku|2026-04-30": [],
+  "au_smatoku|2026-12-01": [],
+  "au_smatoku_plus|2021-10-15": [],
+  "au_smatoku_plus|2025-01-15": [],
+  "au_smatoku_plus|2025-09-10": [],
+  "au_smatoku_plus|2026-02-28": [
+    {
+      "type": "return_start",
+      "label": "スマホトクするプログラム+：返却できるようになる時期",
+      "due_date": "2027-02-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_milestone",
+      "label": "スマホトクするプログラム+：25か月目（2028年2月）＝残価（最終回）が再分割される前の目安（25カ月目以降も特典は使えます）",
+      "due_date": "2028-02-29",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "au_smatoku_plus|2026-03-05": [
+    {
+      "type": "return_start",
+      "label": "スマホトクするプログラム+：返却できるようになる時期",
+      "due_date": "2027-03-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_milestone",
+      "label": "スマホトクするプログラム+：25か月目（2028年3月）＝残価（最終回）が再分割される前の目安（25カ月目以降も特典は使えます）",
+      "due_date": "2028-03-31",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "au_smatoku_plus|2026-04-30": [
+    {
+      "type": "return_start",
+      "label": "スマホトクするプログラム+：返却できるようになる時期",
+      "due_date": "2027-04-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_milestone",
+      "label": "スマホトクするプログラム+：25か月目（2028年4月）＝残価（最終回）が再分割される前の目安（25カ月目以降も特典は使えます）",
+      "due_date": "2028-04-30",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "au_smatoku_plus|2026-12-01": [
+    {
+      "type": "return_start",
+      "label": "スマホトクするプログラム+：返却できるようになる時期",
+      "due_date": "2027-12-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_milestone",
+      "label": "スマホトクするプログラム+：25か月目（2028年12月）＝残価（最終回）が再分割される前の目安（25カ月目以降も特典は使えます）",
+      "due_date": "2028-12-31",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "softbank_shintoku|2021-10-15": [
+    {
+      "type": "return_start",
+      "label": "新トクするサポート：13か月目（2022年10月）＝特典を使えるようになる月（バリュー、早トクオプションを付けたプレミアム、または1年くりあげオプションを使う場合）",
+      "due_date": "2022-10-01",
+      "notify_offsets": [
+        0
+      ],
+      "start_text": "今日から使える場合があります（タイプによって13か月目または25か月目から）"
+    },
+    {
+      "type": "return_start",
+      "label": "新トクするサポート：25か月目（2023年10月）＝特典を使えるようになる月（スタンダード、または早トクオプションなしのプレミアムの場合）",
+      "due_date": "2023-10-01",
+      "notify_offsets": [
+        0
+      ],
+      "start_text": "今日から使える場合があります（タイプによって13か月目または25か月目から）"
+    }
+  ],
+  "softbank_shintoku|2025-01-15": [
+    {
+      "type": "return_start",
+      "label": "新トクするサポート：13か月目（2026年1月）＝特典を使えるようになる月（バリュー、早トクオプションを付けたプレミアム、または1年くりあげオプションを使う場合）",
+      "due_date": "2026-01-01",
+      "notify_offsets": [
+        0
+      ],
+      "start_text": "今日から使える場合があります（タイプによって13か月目または25か月目から）"
+    },
+    {
+      "type": "return_start",
+      "label": "新トクするサポート：25か月目（2027年1月）＝特典を使えるようになる月（スタンダード、または早トクオプションなしのプレミアムの場合）",
+      "due_date": "2027-01-01",
+      "notify_offsets": [
+        0
+      ],
+      "start_text": "今日から使える場合があります（タイプによって13か月目または25か月目から）"
+    }
+  ],
+  "softbank_shintoku|2025-09-10": [
+    {
+      "type": "return_start",
+      "label": "新トクするサポート：13か月目（2026年9月）＝特典を使えるようになる月（バリュー、早トクオプションを付けたプレミアム、または1年くりあげオプションを使う場合）",
+      "due_date": "2026-09-01",
+      "notify_offsets": [
+        0
+      ],
+      "start_text": "今日から使える場合があります（タイプによって13か月目または25か月目から）"
+    },
+    {
+      "type": "return_start",
+      "label": "新トクするサポート：25か月目（2027年9月）＝特典を使えるようになる月（スタンダード、または早トクオプションなしのプレミアムの場合）",
+      "due_date": "2027-09-01",
+      "notify_offsets": [
+        0
+      ],
+      "start_text": "今日から使える場合があります（タイプによって13か月目または25か月目から）"
+    }
+  ],
+  "softbank_shintoku|2026-02-28": [],
+  "softbank_shintoku|2026-03-05": [],
+  "softbank_shintoku|2026-04-30": [],
+  "softbank_shintoku|2026-12-01": [],
+  "softbank_shintoku_plus|2021-10-15": [],
+  "softbank_shintoku_plus|2025-01-15": [],
+  "softbank_shintoku_plus|2025-09-10": [
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典A（あんしん保証パック加入が条件）、または1年くりあげオプションを使える時期",
+      "due_date": "2026-09-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典Bを使える時期",
+      "due_date": "2027-09-01",
+      "notify_offsets": [
+        0
+      ]
+    }
+  ],
+  "softbank_shintoku_plus|2026-02-28": [
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典A（あんしん保証パック加入が条件）、または1年くりあげオプションを使える時期",
+      "due_date": "2027-02-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典Bを使える時期",
+      "due_date": "2028-02-01",
+      "notify_offsets": [
+        0
+      ]
+    }
+  ],
+  "softbank_shintoku_plus|2026-03-05": [
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典A（あんしん保証パック加入が条件）、または1年くりあげオプションを使える時期",
+      "due_date": "2027-03-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典Bを使える時期",
+      "due_date": "2028-03-01",
+      "notify_offsets": [
+        0
+      ]
+    }
+  ],
+  "softbank_shintoku_plus|2026-04-30": [
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典A（あんしん保証パック加入が条件）、または1年くりあげオプションを使える時期",
+      "due_date": "2027-04-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典Bを使える時期",
+      "due_date": "2028-04-01",
+      "notify_offsets": [
+        0
+      ]
+    }
+  ],
+  "softbank_shintoku_plus|2026-12-01": [
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典A（あんしん保証パック加入が条件）、または1年くりあげオプションを使える時期",
+      "due_date": "2027-12-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return_start",
+      "label": "新トクするサポート+：特典Bを使える時期",
+      "due_date": "2028-12-01",
+      "notify_offsets": [
+        0
+      ]
+    }
+  ],
+  "rakuten_kaikae|2021-10-15": [
+    {
+      "type": "return_start",
+      "label": "買い替え超トクプログラム：最大24回分が不要になる返却ができる時期",
+      "due_date": "2023-10-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return",
+      "label": "買い替え超トクプログラム：回収による返却（解約）ができる最終月（郵送は申込の翌月15日までに返送）",
+      "due_date": "2025-08-31",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "rakuten_kaikae|2025-01-15": [
+    {
+      "type": "return_start",
+      "label": "買い替え超トクプログラム：最大24回分が不要になる返却ができる時期",
+      "due_date": "2027-01-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return",
+      "label": "買い替え超トクプログラム：回収による返却（解約）ができる最終月（郵送は申込の翌月15日までに返送）",
+      "due_date": "2028-11-30",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "rakuten_kaikae|2025-09-10": [
+    {
+      "type": "return_start",
+      "label": "買い替え超トクプログラム：最大24回分が不要になる返却ができる時期",
+      "due_date": "2027-09-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return",
+      "label": "買い替え超トクプログラム：回収による返却（解約）ができる最終月（郵送は申込の翌月15日までに返送）",
+      "due_date": "2029-07-31",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "rakuten_kaikae|2026-02-28": [
+    {
+      "type": "return_start",
+      "label": "買い替え超トクプログラム：最大24回分が不要になる返却ができる時期",
+      "due_date": "2028-02-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return",
+      "label": "買い替え超トクプログラム：回収による返却（解約）ができる最終月（郵送は申込の翌月15日までに返送）",
+      "due_date": "2029-12-31",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "rakuten_kaikae|2026-03-05": [
+    {
+      "type": "return_start",
+      "label": "買い替え超トクプログラム：最大24回分が不要になる返却ができる時期",
+      "due_date": "2028-03-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return",
+      "label": "買い替え超トクプログラム：回収による返却（解約）ができる最終月（郵送は申込の翌月15日までに返送）",
+      "due_date": "2030-01-31",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "rakuten_kaikae|2026-04-30": [
+    {
+      "type": "return_start",
+      "label": "買い替え超トクプログラム：最大24回分が不要になる返却ができる時期",
+      "due_date": "2028-04-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return",
+      "label": "買い替え超トクプログラム：回収による返却（解約）ができる最終月（郵送は申込の翌月15日までに返送）",
+      "due_date": "2030-02-28",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ],
+  "rakuten_kaikae|2026-12-01": [
+    {
+      "type": "return_start",
+      "label": "買い替え超トクプログラム：最大24回分が不要になる返却ができる時期",
+      "due_date": "2028-12-01",
+      "notify_offsets": [
+        0
+      ]
+    },
+    {
+      "type": "return",
+      "label": "買い替え超トクプログラム：回収による返却（解約）ができる最終月（郵送は申込の翌月15日までに返送）",
+      "due_date": "2030-10-31",
+      "notify_offsets": [
+        30,
+        7,
+        0
+      ]
+    }
+  ]
+}

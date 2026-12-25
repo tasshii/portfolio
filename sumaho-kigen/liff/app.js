@@ -1591,7 +1591,8 @@
         info.appendChild(el('li', {}, SHIPPING_TEXT[arrival]));
       }
       if (v.fee_max_yen != null) {
-        info.appendChild(el('li', {}, v.fee_max_yen === 0 ? '返却時の利用料：なし（故障などの場合を除く）' : '返却時の利用料：最大' + yen(v.fee_max_yen)));
+        info.appendChild(el('li', {}, (v.fee_max_yen === 0 ? '返却時の利用料：なし（故障などの場合を除く）' : '返却時の利用料：最大' + yen(v.fee_max_yen)) +
+          (v.fee_note ? '（' + v.fee_note + '）' : '')));
       }
       // notes は作者向けの内部メモなので出さない。利用者向けの注意は user_note
       if (v.user_note) info.appendChild(el('li', { className: 'user-note' }, v.user_note));

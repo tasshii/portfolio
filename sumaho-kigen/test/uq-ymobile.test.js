@@ -39,13 +39,13 @@ const UQ_CASES = {
     main: ['2026-01-20', '2027-01-01', '2028-01-31', '2027年1月', '2028年1月'],
     edges: [['2026-01-31', '2027-01-01', '2028-01-31'], ['2025-12-31', '2026-12-01', '2027-12-31'],
       ['2026-02-28', '2027-02-01', '2028-02-29'], ['2026-12-09', '2027-12-01', '2028-12-31']],
-    arrival: 'next_month_25', fee: 0, unverifiedPeriod: true, effectiveFrom: '2000-01-01', effectiveTo: '2026-12-09'
+    arrival: 'next_month_25', fee: 0, unverifiedPeriod: undefined, effectiveFrom: '2024-06-03', effectiveTo: '2026-12-09'
   },
   uq_smatoku_plus: {
     main: ['2026-12-20', '2027-12-01', '2028-12-31', '2027年12月', '2028年12月'],
     edges: [['2026-12-10', '2027-12-01', '2028-12-31'], ['2026-12-31', '2027-12-01', '2028-12-31'],
       ['2027-01-31', '2028-01-01', '2029-01-31'], ['2030-02-28', '2031-02-01', '2032-02-29']],
-    arrival: 'unknown', fee: 22000, unverifiedPeriod: undefined, effectiveFrom: '2026-12-10', effectiveTo: null
+    arrival: 'next_month_25', fee: 22000, unverifiedPeriod: undefined, effectiveFrom: '2026-12-10', effectiveTo: null
   }
 };
 const UQ = Object.keys(UQ_CASES);
@@ -71,8 +71,9 @@ UQ.forEach((code) => {
     assert.strictEqual(ms.type, 'return_milestone');
     assert.strictEqual(ms.due_date, msDue);
     assert.ok(ms.label.includes('25か月目（' + msYm + '）'), ms.label);
-    assert.ok(ms.label.includes('最終回分が不要になる回収の期限'), ms.label);
-    assert.ok(ms.label.includes('24回に再分割'), ms.label);
+    // 2026-12-25：25カ月目より後の返却でも残りが不要と公式で確認したので、「回収の期限」から目安の書き方に直した
+    assert.ok(ms.label.includes('分け直される前の目安'), ms.label);
+    assert.ok(!ms.label.includes('回収の期限'), ms.label);
 
     assert.ok(!rs.some((r) => r.type === 'return_shipping' || r.type === 'return'), '郵送・最終期限の項目はない');
   });
@@ -101,7 +102,7 @@ UQ.forEach((code) => {
     assert.strictEqual(v.effective_to, c.effectiveTo);
     assert.strictEqual(v.shipping.arrival, c.arrival);
     assert.strictEqual(v.fee_max_yen, c.fee);
-    assert.strictEqual(v.checked_at, '2026-12-13');
+    assert.strictEqual(v.checked_at, '2026-12-25');
     assert.strictEqual(v.verified, false, 'まだ公式で確かめられていない項目がある');
     assert.ok(v.user_note && !/https?:/.test(v.user_note), '利用者向けの注意に URL を書かない');
   });
@@ -143,7 +144,7 @@ test('ワイモバイル：確認した日付が基準。buildProgramReminders �
   assert.strictEqual(Calc.programInputBase(p), 'confirmed_dates');
   assert.deepStrictEqual(both('buildProgramReminders', p, '2026-01-10'), []);
   assert.match(p.versions[0].notes, /通知・カレンダーには使わない/);
-  assert.strictEqual(p.versions[0].verified, false);
+  assert.strictEqual(p.versions[0].verified, true, '2026-12-25 に最新の提供条件書で確認');
 });
 
 test('ワイモバイル：estimateWindows は表示専用の目安（2026-01-10購入 → 2028-01）', () => {

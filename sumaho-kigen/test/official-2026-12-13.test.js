@@ -1,7 +1,7 @@
 'use strict';
 // 2026-12-13 に公式ページで確認して plans.json とコードを直した点の回帰テスト。入力はすべて架空の値。
 // - 郵送の期限の新しい値 next_month_25（au＋・UQ 通常版：申込の翌月25日まで。発送か到着かは公式に書いていないので言い切らず、早めの発送を案内。店頭は翌月末）
-// - au（無印）の25カ月目は「回収の期限」（25カ月目のうちに au が受け取る必要がある）。翌月25日までの郵送は label に付けない
+// - au（無印）の25カ月目は、2026-12-13 は「回収の期限」としていたが、2026-12-25 に目安（milestone）に直した（official-2026-12-25.test.js）
 // - ソフトバンク：next_month_end_assessed（申込の翌月末までに回収・査定完了。届くだけでは足りない）
 // - 楽天の next_month_15 は「返送」で、必着とは言い切らない。47か月目＝回収で解約できる最終月
 // - ソフトバンク：購入日が属する請求月＝1か月目（以前は翌月＝1か月目で1か月遅かった）
@@ -62,19 +62,16 @@ test('next_month_25：label は早めの発送を案内し、「必着」「到�
   assert.ok(!/必着|到着|までに発送/.test(ret[0].label), ret[0].label);
 });
 
-test('au（無印）：25カ月目は「回収の期限」。翌月25日までの郵送を label に付けず、user_note で25カ月目の前半までの申込を勧める', () => {
+test('au（無印）：25カ月目は目安（2026-12-25 に「回収の期限」から直した）。郵送の翌月25日と翌月末の検品は user_note で案内', () => {
   const p = prog('au_smatoku');
   const v = p.versions[0];
-  assert.strictEqual(v.shipping.arrival, 'unknown', '回収が25カ月目のうちに要るので、翌月25日の郵送期限を label に出さない');
+  assert.strictEqual(v.shipping.arrival, 'next_month_25');
   const rs = build(p, '2025-01-15');
-  const ret = rs.filter((r) => r.type === 'return');
-  assert.strictEqual(ret.length, 1);
-  assert.strictEqual(ret[0].due_date, '2027-01-31', '購入月を1カ月目とした25カ月目の末日');
-  assert.strictEqual(ret[0].label, 'スマホトクするプログラム：最終回の支払いが不要になる回収の期限（この月のうちに au が端末を受け取っている必要があります）');
-  assert.ok(!/翌月25日|必着|到着/.test(ret[0].label), ret[0].label);
-  assert.match(v.user_note, /25カ月目の前半までに申し込んでください/);
+  assert.deepStrictEqual(rs.map((r) => [r.type, r.due_date]), [['return_start', '2026-01-01'], ['return_milestone', '2027-01-31']]);
+  assert.ok(!rs.some((r) => r.type === 'return'), '25カ月目は最終期限ではない');
   assert.match(v.user_note, /翌月25日/);
-  // UQ 通常版も同じ注意を書く
+  assert.match(v.user_note, /検品/);
+  // UQ 通常版も、分け直しを避けたい人には25カ月目の前半までの申込を勧める
   assert.match(prog('uq_smatoku').versions[0].user_note, /25カ月目の前半までに申し込んでください/);
 });
 
@@ -109,8 +106,8 @@ test('au・UQ：next_month_25 を使うのは au＋と UQ 通常版だけ（au �
   plans.programs.forEach((p) => p.versions.forEach((v) => {
     if (v.shipping && v.shipping.arrival === 'next_month_25') uses.push(p.code);
   }));
-  assert.deepStrictEqual(uses.sort(), ['au_smatoku_plus', 'uq_smatoku']);
-  assert.strictEqual(prog('uq_smatoku_plus').versions[0].shipping.arrival, 'unknown');
+  // 2026-12-25：au 無印と UQ＋も、公式の「郵送は翌月25日まで・店頭は翌月末まで」を確認して next_month_25 にした
+  assert.deepStrictEqual(uses.sort(), ['au_smatoku', 'au_smatoku_plus', 'uq_smatoku', 'uq_smatoku_plus']);
   assert.match(prog('uq_smatoku_plus').versions[0].user_note, /期限/);
 });
 
@@ -124,7 +121,8 @@ test('楽天：翌月15日は「返送」と書き、「必着」と言い切ら
   rs.forEach((r) => assert.ok(!r.label.includes('必着'), r.label));
   const v = p.versions[0];
   assert.strictEqual(v.shipping.arrival, 'next_month_15');
-  assert.strictEqual(v.effective_period_unverified, true, '提供開始日は公式で確認できていない');
+  assert.strictEqual(v.effective_period_unverified, undefined, '2026-12-25 に提供開始日（2021-06-29）を公式で確認');
+  assert.strictEqual(v.effective_from, '2021-06-29');
   assert.match(v.user_note, /受け取った/);
 });
 
@@ -134,16 +132,17 @@ test('ソフトバンク（旧）：購入月＝1か月目。13か月目と25か
   const p = prog('softbank_shintoku');
   const v = p.versions[0];
   assert.strictEqual(v.anchor, 'purchase_month_as_1');
-  assert.strictEqual(v.effective_from, '2021-10-13');
+  assert.strictEqual(v.effective_from, '2021-09-24', '2026-12-25：条件書第25条の特例で 2021-09-24 からの加入も対象');
   assert.strictEqual(v.fee_max_yen, 29700);
   assert.strictEqual(v.source_url, 'https://www.softbank.jp/mobile/products/new-tokusuru-support/');
   const rs = build(p, '2025-01-15');
   assert.deepStrictEqual(rs.map((r) => [r.type, r.due_date]), [['return_start', '2026-01-01'], ['return_start', '2027-01-01']]);
   assert.notStrictEqual(rs[0].due_date, '2026-02-01', '修正前（1か月遅い）の値ではないこと');
-  assert.strictEqual(rs[0].label, '新トクするサポート：13か月目（2026年1月）＝特典を使えるようになる月（バリュー、または早トクオプションを付けたプレミアムの場合）');
+  assert.strictEqual(rs[0].label, '新トクするサポート：13か月目（2026年1月）＝特典を使えるようになる月（バリュー、早トクオプションを付けたプレミアム、または1年くりあげオプションを使う場合）');
   assert.strictEqual(rs[1].label, '新トクするサポート：25か月目（2027年1月）＝特典を使えるようになる月（スタンダード、または早トクオプションなしのプレミアムの場合）');
-  // 受付期間の外（2021-10-12 以前、2025-10-17 以降）は計算しない
-  assert.deepStrictEqual(build(p, '2021-10-12'), []);
+  // 受付期間の外（2021-09-23 以前、2025-10-17 以降）は計算しない
+  assert.deepStrictEqual(build(p, '2021-09-23'), []);
+  assert.strictEqual(build(p, '2021-09-24').length, 2);
   assert.deepStrictEqual(build(p, '2025-10-17'), []);
   assert.strictEqual(build(p, '2025-10-16').length, 2);
 });
@@ -163,7 +162,7 @@ test('ソフトバンク（旧）：どちらのタイプの人にも「期限�
   assert.strictEqual(due.length, 1);
   const text = logic.formatDigest(due, '2026-01-01');
   assert.ok(!text.includes('今日が期限です'), text);
-  assert.ok(text.includes('バリュー、または早トクオプションを付けたプレミアムの場合'), 'どのタイプ向けかが通知文に出る');
+  assert.ok(text.includes('バリュー、早トクオプションを付けたプレミアム、または1年くりあげオプションを使う場合'), 'どのタイプ向けかが通知文に出る');
   // 開始の当日の文は全員向けの「今日からお得に返却できます」にしない（スタンダードの人は13か月目には使えない）
   assert.ok(!text.includes('今日からお得に返却できます'), text);
   assert.ok(text.includes('今日から使える場合があります（タイプによって13か月目または25か月目から）'), text);
@@ -218,10 +217,11 @@ test('ドコモ（2026年3月4日までの加入）：提供開始は2021年9月
 // ---------- データ全体 ----------
 
 test('2026-12-13：確認した版はすべて checked_at が入り、利用者向けの文に URL がない', () => {
-  assert.strictEqual(plans.updated_at, '2026-12-13');
+  // 2026-12-25 に全版を確認し直した（official-2026-12-25.test.js）
+  assert.strictEqual(plans.updated_at, '2026-12-25');
   plans.programs.forEach((p) => p.versions.forEach((v) => {
     const where = p.code + '/' + v.version;
-    assert.strictEqual(v.checked_at, '2026-12-13', where);
+    assert.strictEqual(v.checked_at, '2026-12-25', where);
     if (v.user_note) assert.ok(!/https?:|www\./.test(v.user_note), where + ' user_note');
     assert.ok(!/https?:|www\./.test(v.notes || ''), where + ' notes');
     (v.windows || []).forEach((w) => assert.ok(!/https?:/.test(w.label), where + ' label'));
@@ -229,10 +229,7 @@ test('2026-12-13：確認した版はすべて checked_at が入り、利用者�
   assert.ok(!/https?:/.test(plans.mvno_bands_note));
   // 10〜20GB の帯は変えない（2,000円）
   assert.strictEqual(plans.mvno_bands.find((b) => b.data_gb_max === 20).typical_monthly_yen, 2000);
-  // verified: true は、使う項目をすべて公式で確認できたドコモ 2026-03 版だけ
-  const verified = [];
-  plans.programs.forEach((p) => p.versions.forEach((v) => { if (v.verified) verified.push(p.code + '/' + v.version); }));
-  assert.deepStrictEqual(verified, ['docomo_kaedoki/2026-03']);
+  // verified: true の一覧は official-2026-12-25.test.js で確かめる
 });
 
 // ---------- 公開前レビュー（2026-12-13）：保存・ログ・画面の文 ----------
@@ -297,6 +294,6 @@ test('webhook のエラーログ：友だち追加しただけの人（未登録
 
 test('画面：返却時の利用料が0円なら「なし（故障などの場合を除く）」、それ以外は「最大◯円」', () => {
   const app = fs.readFileSync(path.join(root, 'liff', 'app.js'), 'utf8');
-  assert.ok(app.includes("v.fee_max_yen === 0 ? '返却時の利用料：なし（故障などの場合を除く）' : '返却時の利用料：最大' + yen(v.fee_max_yen)"));
+  assert.ok(app.includes("(v.fee_max_yen === 0 ? '返却時の利用料：なし（故障などの場合を除く）' : '返却時の利用料：最大' + yen(v.fee_max_yen))"));
   assert.ok(!app.includes("info.appendChild(el('li', {}, '返却時の利用料：最大' + yen(v.fee_max_yen)));"), '0円でも「最大0円」と出す古い行が残っていない');
 });

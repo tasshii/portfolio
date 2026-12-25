@@ -93,6 +93,9 @@
           <button type="button" id="ics-all" class="btn btn-secondary btn-small">すべてカレンダーに追加</button>
         </div>
 
+        <!-- かんたん登録の入口（会社 → 買った月 → お知らせの時期 → カレンダー → 登録できました） -->
+        <button type="button" id="wizard-open" class="wizard-open">期限を登録する（かんたん）</button>
+
         <!-- カレンダーに追加の操作のあと：予定と通知が入ったかを利用者に確かめてもらう（カレンダー版。中身は app.js が作る） -->
         <section id="cal-confirm" class="card cal-confirm" tabindex="-1" hidden></section>
 
@@ -138,7 +141,7 @@
             <button type="button" id="a2hs-hint-close" class="btn btn-ghost btn-small">閉じる</button>
           </div>
         </div>
-        <p id="list-empty" class="empty" hidden>まだ登録がありません。「追加」から登録してください。</p>
+        <p id="list-empty" class="empty" hidden>まだ登録がありません。<br>上の「期限を登録する（かんたん）」を押してください。</p>
         <ul id="reminder-list" class="reminder-list"></ul>
 
         <div id="contracts-block" hidden>
@@ -431,6 +434,79 @@
       <button type="button" id="backup-paste-import" class="btn btn-primary">読み込む</button>
       <button type="button" id="backup-close" class="btn btn-ghost">閉じる</button>
     </div>
+  </dialog>
+
+  <!-- かんたん登録：1画面に質問1つ。中身の一部は app.js（setupWizard）が作る -->
+  <dialog id="wizard" class="wizard" aria-labelledby="wizard-title-carrier">
+    <div class="wizard-bar">
+      <button type="button" id="wizard-back" class="wizard-back">もどる</button>
+      <p id="wizard-progress" class="wizard-progress"><span id="wizard-progress-text">1/5</span><span class="wizard-progress-bar" aria-hidden="true"><span id="wizard-progress-fill"></span></span></p>
+      <span id="wizard-carrier-tag" class="carrier-tag" hidden></span>
+      <button type="button" id="wizard-close" class="wizard-close">とじる</button>
+    </div>
+
+    <section class="wizard-step" data-step="carrier" aria-labelledby="wizard-title-carrier">
+      <h2 id="wizard-title-carrier" class="wizard-title" tabindex="-1">スマホを買った会社はどこですか？</h2>
+      <p class="wizard-lead">いま使っている会社ではなく、スマホを買った会社です。</p>
+      <div id="wizard-carriers" class="wizard-choices" role="group" aria-labelledby="wizard-title-carrier"></div>
+      <button type="button" id="wizard-carrier-next" class="wizard-primary" disabled>次へ</button>
+      <button type="button" id="wizard-other" class="wizard-secondary">ほかの期限（無料オプションなど）は、くわしく入力する</button>
+    </section>
+
+    <section class="wizard-step" data-step="program" aria-labelledby="wizard-title-program" hidden>
+      <h2 id="wizard-title-program" class="wizard-title" tabindex="-1">どのプログラムですか？</h2>
+      <p class="wizard-lead">契約書や、会社のアプリに書いてある名前です。</p>
+      <div id="wizard-programs" class="wizard-choices" role="group" aria-labelledby="wizard-title-program"></div>
+      <p id="wizard-program-note" class="wizard-note" role="status" hidden></p>
+      <button type="button" id="wizard-program-next" class="wizard-primary" disabled>次へ</button>
+    </section>
+
+    <section class="wizard-step" data-step="date" aria-labelledby="wizard-title-date" hidden>
+      <h2 id="wizard-title-date" class="wizard-title" tabindex="-1">スマホを買った月はいつですか？</h2>
+      <p id="wizard-date-lead" class="wizard-lead"></p>
+      <h3 id="wizard-year-label" class="wizard-sub">年</h3>
+      <div id="wizard-years" class="wizard-choices wizard-choices-grid" role="group" aria-labelledby="wizard-year-label"></div>
+      <h3 id="wizard-month-label" class="wizard-sub">月</h3>
+      <div id="wizard-months" class="wizard-choices wizard-choices-grid" role="group" aria-labelledby="wizard-month-label"></div>
+      <div id="wizard-day-field" class="wizard-field">
+        <label for="wizard-day" class="wizard-sub">日</label>
+        <select id="wizard-day" class="wizard-select"></select>
+      </div>
+      <div id="wizard-versions" class="wizard-choices" role="group" aria-labelledby="wizard-versions-label" hidden>
+        <p id="wizard-versions-label" class="wizard-lead">この月は、途中で条件が変わります。入ったのはどちらですか？</p>
+      </div>
+      <p id="wizard-date-note" class="wizard-note" role="status" hidden></p>
+      <button type="button" id="wizard-date-unknown" class="wizard-choice wizard-choice-unknown" aria-pressed="false">わからない</button>
+      <button type="button" id="wizard-date-next" class="wizard-primary" disabled>次へ</button>
+    </section>
+
+    <section class="wizard-step" data-step="preview" aria-labelledby="wizard-title-preview" hidden>
+      <h2 id="wizard-title-preview" class="wizard-title" tabindex="-1">この時期にお知らせします</h2>
+      <p id="wizard-preview-lead" class="wizard-lead">次の画面でカレンダーに入れると、その予定の通知でお知らせが届きます。</p>
+      <p id="wizard-summary" class="wizard-summary"></p>
+      <ul id="wizard-dates" class="wizard-dates"></ul>
+      <p class="wizard-lead">期限は目安です。公式サイトでも確かめてください。</p>
+      <p id="wizard-user-note" class="wizard-user-note" hidden></p>
+      <p id="wizard-source" class="wizard-lead" hidden></p>
+      <p id="wizard-save-note" class="wizard-note" role="alert" hidden></p>
+      <button type="button" id="wizard-save" class="wizard-primary">これで登録する</button>
+    </section>
+
+    <section class="wizard-step" data-step="calendar" aria-labelledby="wizard-title-calendar" hidden>
+      <h2 id="wizard-title-calendar" class="wizard-title" tabindex="-1">カレンダーに追加しますか？</h2>
+      <p class="wizard-lead"><strong>通知は、スマホのカレンダーから出ます。</strong><br>追加しないと、通知は届きません。</p>
+      <p id="wizard-cal-count" class="wizard-lead"></p>
+      <p class="wizard-lead">カレンダーが開いたら「追加」を押してください。</p>
+      <button type="button" id="wizard-cal-add" class="wizard-primary">はい、追加する</button>
+      <button type="button" id="wizard-cal-later" class="wizard-secondary">あとで</button>
+    </section>
+
+    <section class="wizard-step" data-step="done" aria-labelledby="wizard-title-done" hidden>
+      <div class="wizard-done-mark" aria-hidden="true"></div>
+      <h2 id="wizard-title-done" class="wizard-title" tabindex="-1">登録できました</h2>
+      <p id="wizard-done-text" class="wizard-lead"></p>
+      <button type="button" id="wizard-finish" class="wizard-primary">一覧を見る</button>
+    </section>
   </dialog>
 
   <script src="config.js"></script>

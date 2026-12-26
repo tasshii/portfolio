@@ -115,11 +115,17 @@
    * info：{ programName, sourceUrl }（どちらも任意）
    * UID には内容の目印（signature）を入れる：同じ内容なら同じ UID（取り込み直しても重複しにくい）、
    * 日付・名前・通知の日が変わったら新しい UID（別の予定として必ず入る。古い予定は利用者が消す）。 */
+  function isReturnType(type) {
+    return /^return(_|$)/.test(String(type || ''));
+  }
+
   function eventFromReminder(reminder, info) {
     info = info || {};
     var desc = [];
     if (info.programName) desc.push(info.programName);
     if (info.sourceUrl) desc.push('公式：' + info.sourceUrl);
+    // 返却に関わる予定だけに、返す前の初期化の手順ページを載せる（ほかの画面からはリンクしない）
+    if (info.resetGuideUrl && isReturnType(reminder.type)) desc.push('返す前の初期化の手順：' + info.resetGuideUrl);
     desc.push('期限は目安です。必ず公式サイトで確認してください。');
     return {
       uid: String(reminder.reminder_id) + '-' + signature(reminder) + UID_DOMAIN,
@@ -190,7 +196,7 @@
 
   var Ics = {
     esc: esc, fold: fold, alarmOffsets: alarmOffsets, triggerFor: triggerFor, alarmText: alarmText,
-    eventFromReminder: eventFromReminder, selectAlarms: selectAlarms, alarmDays: alarmDays, build: build, googleCalendarUrl: googleCalendarUrl, signature: signature,
+    eventFromReminder: eventFromReminder, isReturnType: isReturnType, selectAlarms: selectAlarms, alarmDays: alarmDays, build: build, googleCalendarUrl: googleCalendarUrl, signature: signature,
     DEFAULT_OFFSETS: DEFAULT_OFFSETS
   };
 

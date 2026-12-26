@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>スマホを返す前の初期化</title>
+<!-- 返却時期のお知らせ（カレンダーの予定の説明欄。liff/ics.js）からだけ開くページ。
+     間違って初期化しないよう、アプリのほかの画面や別サイトからはリンクしない。
+     外部への読み込み（フォントなど）はしない。 -->
+<style>
+:root{color-scheme:light;--bg:#ffffff;--ink:#17191d;--sub:#4a4f57;--card:#f3f5f8;--line:#d9dde3;--blue:#1f5fbf;--blueBg:#1f5fbf;--red:#c62a1f;--redBg:#fdecea;--ok:#1d6b3a}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121417;--ink:#eef0f3;--sub:#b8bec7;--card:#1d2026;--line:#343943;--blue:#7fb0ff;--blueBg:#2a5fae;--red:#ff8a80;--redBg:#3a1715;--ok:#8fd6a6}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121417;--ink:#eef0f3;--sub:#b8bec7;--card:#1d2026;--line:#343943;--blue:#7fb0ff;--blueBg:#2a5fae;--red:#ff8a80;--redBg:#3a1715;--ok:#8fd6a6}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 "Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:700;line-height:1.25;margin:0}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+header{background:var(--blueBg);color:#fff;padding:28px 16px 24px}
+header div{max-width:640px;margin:0 auto}
+header h1{font-size:32px}
+header p{margin:8px 0 0;font-size:17px}
+.tag{display:inline-block;font-size:13px;background:rgba(255,255,255,.2);border-radius:999px;padding:2px 10px;margin-bottom:10px}
+.warn{background:var(--redBg);border:3px solid var(--red);border-radius:16px;padding:18px;margin:4px 0 28px}
+.warn h2{color:var(--red);font-size:24px}
+.warn p{margin:8px 0 0}
+section{margin:0 0 32px}
+section>h2{font-size:24px;margin-bottom:12px}
+.lead{color:var(--sub);margin:0 0 14px}
+.chk{display:flex;gap:14px;align-items:flex-start;background:var(--card);border-radius:14px;padding:14px;margin:0 0 10px;cursor:pointer;border:2px solid transparent}
+.chk input{width:28px;height:28px;flex:none;margin:2px 0 0;accent-color:var(--blue)}
+.chk b{display:block;font-size:18px}
+.chk span{color:var(--sub);font-size:15px}
+.chk:has(input:checked){border-color:var(--ok)}
+.btn{display:block;width:100%;min-height:56px;border:0;border-radius:14px;background:var(--blueBg);color:#fff;font:inherit;font-size:19px;font-weight:700;cursor:pointer;margin-top:6px}
+.btn:disabled{background:var(--line);color:var(--sub);cursor:not-allowed}
+.btn:focus-visible,.pick button:focus-visible,summary:focus-visible,.chk:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.note{font-size:15px;color:var(--sub);margin:8px 0 0}
+.pick{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.pick button{min-height:72px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:20px;font-weight:700;cursor:pointer}
+.pick button[aria-pressed=true]{border-color:var(--blue);background:var(--blueBg);color:#fff}
+ol.steps{list-style:none;padding:0;margin:14px 0 0;counter-reset:s}
+ol.steps li{counter-increment:s;background:var(--card);border-radius:16px;padding:16px 16px 16px 64px;margin:0 0 12px;position:relative}
+ol.steps li::before{content:counter(s);position:absolute;left:14px;top:14px;width:38px;height:38px;border-radius:50%;background:var(--blueBg);color:#fff;font-weight:700;font-size:20px;line-height:38px;text-align:center}
+ol.steps h3{font-size:19px}
+ol.steps p{margin:6px 0 0}
+.path{display:block;margin-top:8px;font-weight:700;color:var(--blue)}
+.who{display:inline-block;font-size:13px;border:1px solid var(--line);border-radius:999px;padding:0 8px;margin-bottom:6px;color:var(--sub)}
+li.stop{background:var(--redBg)}
+li.stop::before{background:var(--red)}
+li.stop h3{color:var(--red)}
+details{background:var(--card);border-radius:14px;padding:0 16px;margin:0 0 10px}
+summary{cursor:pointer;font-weight:700;padding:14px 0;min-height:44px}
+details p{margin:0 0 14px}
+.carriers{list-style:none;padding:0;margin:0}
+.carriers li{border-bottom:1px solid var(--line);padding:12px 0}
+.carriers a,.src a{color:var(--blue);font-weight:700}
+.src{font-size:14px;color:var(--sub);border-top:1px solid var(--line);padding-top:16px}
+.src a{font-weight:400}
+.again{min-height:44px;border:2px solid var(--line);background:none;color:var(--blue);border-radius:12px;font:inherit;font-size:16px;font-weight:700;padding:0 14px;cursor:pointer;margin:0 0 12px}
+.js ol.steps li{display:none}.js ol.steps li.on{display:block}
+.count{font-weight:700;font-size:17px;color:var(--sub);margin:0 0 8px}
+.bar{height:8px;background:var(--line);border-radius:4px;margin:0 0 12px;overflow:hidden}.bar i{display:block;height:100%;background:var(--blueBg)}
+.nav{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px;margin:0 0 16px}
+.nav button{min-height:56px;border-radius:14px;font:inherit;font-size:18px;font-weight:700;cursor:pointer;border:2px solid var(--line);background:var(--card);color:var(--ink)}
+.nav button.next{background:var(--blueBg);color:#fff;border-color:var(--blueBg)}
+.nav button:disabled{opacity:.4;cursor:default}
+.done{background:var(--blueBg);color:#fff;border-radius:14px;padding:14px;font-weight:700;font-size:20px;text-align:center;margin:6px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div>
+<span class="tag">試作 ・ 返却のお知らせから開くページ</span>
+<h1>スマホを返す前の初期化</h1>
+<p>古いスマホを返す前に、1つずつ進めましょう。</p>
+</div></header>
+<main>
+
+<div class="warn" role="note">
+<h2>初期化すると、もとに戻せません</h2>
+<p>写真・連絡先・LINEなど、古いスマホの中身はすべて消えます。</p>
+<p><b>新しいスマホにデータが移ったか、先に確かめてください。</b></p>
+</div>
+
+<section id="check">
+<h2>まず、新しいスマホで確かめる</h2>
+<p class="lead">新しいスマホを手に取って、見られたらチェックします。</p>
+<label class="chk"><input type="checkbox" id="c1"><div><b>写真が見られる</b></div></label>
+<label class="chk"><input type="checkbox" id="c2"><div><b>連絡先とLINEのトークが見られる</b></div></label>
+<label class="chk"><input type="checkbox" id="c3"><div><b>電話とインターネットが使える</b></div></label>
+<label class="chk"><input type="checkbox" id="c4"><div><b>Suicaや電子マネーを移した</b><span>使っていなければ、そのままチェック</span></div></label>
+<label class="chk"><input type="checkbox" id="c5"><div><b>古いスマホのパスワードがわかる</b><span>画面ロックの番号と、Appleのアカウント・Googleのアカウント（Galaxyの人はSamsungのアカウントも）</span></div></label>
+<button class="btn" id="go" disabled>全部チェックすると進めます</button>
+<p class="note">1つでも「まだ」があれば、ここで止めてください。わからないときはお店で相談できます。</p>
+</section>
+
+<div id="rest">
+
+<section id="kind">
+<h2>古いスマホはどちらですか</h2>
+<div class="pick">
+<button id="pi" aria-pressed="false">iPhone</button>
+<button id="pa" aria-pressed="false">Android</button>
+</div>
+<p class="note">Androidは、Galaxy・AQUOS・Xperia・Pixel などです。</p>
+</section>
+
+<section id="iphone">
+<h2>iPhoneの手順</h2>
+<button class="again" data-back>機種を選び直す</button>
+<ol class="steps">
+<li><span class="who">Apple Watchを使っている人だけ</span><h3>時計とのつながりを切る</h3><p>iPhoneの「Watch」アプリで、時計の「ペアリングを解除」をします。</p></li>
+<li><span class="who">iPhoneからAndroidに替えた人だけ</span><h3>iMessageの登録を外す</h3><p>外さないと、新しいスマホにショートメールが届かないことがあります。</p><span class="path">設定 → アプリ → メッセージ → iMessage をオフ</span><p>iOS 17までは「設定 → メッセージ」です。</p></li>
+<li><h3>電源とWi‑Fiにつなぐ</h3><p>途中で電池が切れないようにします。</p></li>
+<li><h3>消去の画面を開く</h3><span class="path">設定 → 一般 → 転送またはiPhoneをリセット → すべてのコンテンツと設定を消去</span></li>
+<li><h3>「続ける」を押す</h3></li>
+<li><h3>「eSIMを含めすべて消去」を選ぶ</h3><p>電話の契約（eSIM）のことを聞かれたときだけ。新しいスマホで電話が使えていれば、こちらで大丈夫です。</p></li>
+<li><h3>番号とパスワードを入れて消去</h3><p>画面ロックの番号と、Appleのアカウント（Apple Account）のパスワードを入れて、「iPhoneを消去」を押します。</p></li>
+<li class="stop"><h3>「こんにちは」が出たら完了</h3><p>「iPhoneを探す」も、これで切れています。何も設定せず、電源を切ります。</p></li>
+<li><h3>SIMカードを抜いて、ケースを外す</h3><p>横の小さな穴にピンを差すと、SIMの入れ物が出てきます。穴がない機種はそのままで大丈夫です。</p></li>
+</ol>
+<details><summary>「1時間お待ちください」と出たら</summary><p>盗まれたときのための守りの機能です。自宅など、いつもいる場所なら待たずに進めます。消去だけなら、顔か指紋の確認ですぐできます。</p></details>
+</section>
+
+<section id="android">
+<h2>Androidの手順</h2>
+<button class="again" data-back>機種を選び直す</button>
+<p class="lead">画面の名前は機種で違います。見つからないときは、「設定」の検索で「リセット」と入れてみてください。</p>
+<ol class="steps">
+<li><h3>SDカードを抜く</h3><p>SDカードは初期化しても消えないことがあります。抜いて、手元に残します。</p></li>
+<li><span class="who">ロックをかけている人だけ</span><h3>おサイフケータイのロックを外す</h3><p>「おサイフケータイ」アプリで外します。ロックが残っていると、受け取ってもらえないことがあります。</p></li>
+<li><span class="who">Galaxyの人だけ</span><h3>Samsungのアカウントからサインアウト</h3><span class="path">設定 → Samsungアカウント → サインアウト</span><p>しないと、あとで起動できなくなることがあります。</p></li>
+<li><h3>Googleのアカウントを外す</h3><p>新しいスマホにデータが移ったのを確かめてから。</p><span class="path">設定 → パスワードとアカウント → Googleのアカウント → アカウントを削除</span><p>機種によっては「アカウント」「ユーザーとアカウント」という名前です。<b>外さないと、返したスマホが使えないままになり、受け取ってもらえないことがあります。</b></p></li>
+<li><h3>電源とWi‑Fiにつなぐ</h3><p>電池は70%以上が目安です。長いと1時間ほどかかります。</p></li>
+<li><h3>初期化の画面を開く</h3><span class="path">Pixel：設定 → システム → リセット オプション → すべてのデータを消去</span><span class="path">Galaxy：設定 → 一般管理 → リセット → デバイス全体の初期化</span></li>
+<li><h3>番号を入れて、消去を押す</h3><p>画面ロックの番号を入れます。確認が何回か出たら、そのまま進めます。</p></li>
+<li class="stop"><h3>最初の画面が出たら完了</h3><p>何も設定せず、電源を切ります。</p></li>
+<li><h3>SIMカードを抜いて、ケースを外す</h3><p>横の小さな穴にピンを差すか、つめで引き出します。</p></li>
+</ol>
+<details><summary>パスワードを変えたばかりのとき</summary><p>Googleのパスワードを変えた直後は、24時間たってから初期化するよう、Googleがすすめています。</p></details>
+</section>
+
+<section id="last">
+<h2>返す前の最後の確認</h2>
+<label class="chk"><input type="checkbox" id="d0"><div><b>初期化して、最初の画面が出た</b></div></label>
+<label class="chk"><input type="checkbox" id="d1"><div><b>SIMカードやSDカードを抜いた</b></div></label>
+<label class="chk"><input type="checkbox" id="d2"><div><b>ケースやストラップを外した</b></div></label>
+<label class="chk"><input type="checkbox" id="d3"><div><b>返す期限を確かめた</b><span>期限や返し方は会社で違います（下に各社のページ）</span></div></label>
+<p class="done" id="ready" hidden>返す準備ができました</p>
+<p class="note">初期化やロックの解除がされていないと、受け取ってもらえなかったり、割引が受けられなかったりします。</p>
+</section>
+
+<section id="lost">
+<h2>こんなときは</h2>
+<details><summary>画面が割れて操作できない・手元にない（iPhone）</summary><p>パソコンや別のスマホで icloud.com/find を開き、iPhoneを選んで「このデバイスを消去」。消えたら「このデバイスを削除」も押します。</p></details>
+<details><summary>画面が割れて操作できない・手元にない（Android）</summary><p>パソコンや別のスマホで、Googleの「デバイスを探す」から初期化できます。ただし、これだけでは返せないことがあるので、お店で相談してください。</p></details>
+<details><summary>自分ではむずかしいとき</summary><p>契約しているお店で相談できます。パスワードがわかるものを持っていきましょう。</p></details>
+</section>
+
+<section id="carrier">
+<h2>各社の返却のページ</h2>
+<ul class="carriers">
+<li><a href="https://www.docomo.ne.jp/campaign_event/kaedoki_program/" rel="noopener">ドコモ（いつでもカエドキプログラム）</a><br>お店か郵送で返せます</li>
+<li><a href="https://www.au.com/mobile/tokusuru-program/" rel="noopener">au（スマホトクするプログラム）</a><br>お店か郵送で返せます</li>
+<li><a href="https://www.softbank.jp/mobile/products/new-tokusuru-support-plus/" rel="noopener">ソフトバンク（新トクするサポート＋）</a><br>郵送で返します</li>
+<li><a href="https://network.mobile.rakuten.co.jp/guide/replacement-program/" rel="noopener">楽天モバイル（買い替え超トクプログラム）</a><br>郵送で返します</li>
+</ul>
+</section>
+
+</div>
+
+<p class="src">2026年12月に、Apple・Google・各社の公式ページで確かめました。画面の名前は、機種やOSの版で変わることがあります。<br><a href="https://support.apple.com/ja-jp/109511" rel="noopener">Apple：iPhoneを売る・譲る・下取りに出す前に</a><br><a href="https://support.google.com/android/answer/6088915?hl=ja" rel="noopener">Google：Androidを初期設定にリセット</a></p>
+</main>
+
+<script>
+{
+document.documentElement.classList.add('js');
+const resets=[];
+const $=i=>document.getElementById(i);
+['rest','iphone','android'].forEach(i=>$(i).hidden=true);
+const cs=['c1','c2','c3','c4','c5'].map($);
+const go=$('go'),rest=$('rest');
+const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';
+const upd=()=>{const all=cs.every(c=>c.checked);go.disabled=!all;go.textContent=all?'手順を見る':'全部チェックすると進めます';if(!all)rest.hidden=true};
+cs.forEach(c=>c.addEventListener('change',upd));
+go.addEventListener('click',()=>{rest.hidden=false;$('kind').scrollIntoView({behavior:calm()})});
+const show=k=>{resets.forEach(f=>f());$('iphone').hidden=k!=='i';$('android').hidden=k!=='a';$('pi').setAttribute('aria-pressed',k==='i');$('pa').setAttribute('aria-pressed',k==='a');$(k==='i'?'iphone':'android').scrollIntoView({behavior:calm()})};
+$('pi').addEventListener('click',()=>show('i'));
+$('pa').addEventListener('click',()=>show('a'));
+document.querySelectorAll('[data-back]').forEach(b=>b.addEventListener('click',()=>{$('iphone').hidden=true;$('android').hidden=true;$('pi').setAttribute('aria-pressed',false);$('pa').setAttribute('aria-pressed',false);$('kind').scrollIntoView({behavior:calm()})}));
+document.querySelectorAll('ol.steps').forEach(ol=>{
+  const items=[...ol.children];let i=0;
+  const head=document.createElement('div');head.innerHTML='<p class="count"></p><div class="bar"><i></i></div>';
+  const nav=document.createElement('div');nav.className='nav';nav.innerHTML='<button class="prev">もどる</button><button class="next">できた！次へ</button>';
+  ol.before(head);ol.after(nav);
+  const [prev,next]=nav.children;
+  const draw=()=>{ol.style.counterReset='s '+i;items.forEach((li,n)=>li.classList.toggle('on',n===i));head.firstChild.textContent='手順 '+(i+1)+' ／ '+items.length;head.querySelector('i').style.width=((i+1)/items.length*100)+'%';prev.disabled=i===0;next.textContent=i===items.length-1?'終わった！最後の確認へ':'できた！次へ'};
+  prev.addEventListener('click',()=>{if(i>0){i--;draw();head.scrollIntoView({behavior:calm(),block:'nearest'})}});
+  next.addEventListener('click',()=>{if(i<items.length-1){i++;draw();head.scrollIntoView({behavior:calm(),block:'nearest'})}else $('last').scrollIntoView({behavior:calm()})});
+  resets.push(()=>{i=0;draw()});
+  draw();
+});
+const ds=['d0','d1','d2','d3'].map($);
+const fin=()=>{$('ready').hidden=!ds.every(d=>d.checked)};
+ds.forEach(d=>d.addEventListener('change',fin));
+upd();fin();
+}
+</script>
+</body>
+</html>

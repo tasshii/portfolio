@@ -907,11 +907,19 @@
     });
   }
 
+  // 返す前の初期化の手順ページ（liff/reset-guide.html）。返却の予定の説明欄からだけリンクする
+  function resetGuideUrl() {
+    try {
+      var u = new URL('reset-guide.html', location.href);
+      return u.protocol === 'https:' ? u.href : '';
+    } catch (e) { return ''; }
+  }
   function eventForReminder(r) {
     var pv = versionOfContract(contractOf(r));
     return Ics.eventFromReminder(r, {
       programName: pv.program ? pv.program.carrier_name + '・' + pv.program.name : '',
-      sourceUrl: pv.version && pv.version.source_url && safeHttpUrl(pv.version.source_url) ? pv.version.source_url : ''
+      sourceUrl: pv.version && pv.version.source_url && safeHttpUrl(pv.version.source_url) ? pv.version.source_url : '',
+      resetGuideUrl: resetGuideUrl()
     });
   }
   function icsText(items) {
